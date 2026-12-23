@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   flutter_secure_storage: 10.3.1
   url_launcher: 6.3.3
+  aivexus_ai_coder_maintenance:
+    path: maintenance
 dev_dependencies:
   flutter_test:
     sdk: flutter

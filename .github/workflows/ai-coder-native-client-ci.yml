@@ -58,12 +58,16 @@ jobs:
           Copy-Item clients/aivexus_ai_coder/pubspec.yaml native/
           Copy-Item clients/aivexus_ai_coder/pubspec.lock native/
           Copy-Item clients/aivexus_ai_coder/analysis_options.yaml native/
+          Copy-Item clients/aivexus_ai_coder/maintenance native/maintenance -Recurse
           Copy-Item clients/aivexus_ai_coder/lib/* native/lib/ -Recurse -Force
           if (Test-Path native/test) { Remove-Item native/test -Recurse }
           Copy-Item clients/aivexus_ai_coder/test native/test -Recurse
           Copy-Item clients/aivexus_ai_coder/installer native/installer -Recurse
           python clients/aivexus_ai_coder/tool/prepare_native.py native
           if ($LASTEXITCODE -ne 0) { throw 'Native metadata preparation failed' }
+      - name: Enable Windows Git long paths for pinned Library dependency
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - name: Resolve dependencies
         working-directory: native
         shell: pwsh

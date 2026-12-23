@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
 import 'contract.dart';
 import 'handoff_page.dart';
 
-void main() => runApp(CoderApp(storage: SecureDraftStorage()));
+void main() {
+  final startupWatch=Stopwatch()..start();
+  runApp(CoderApp(storage: SecureDraftStorage(),startupWatch:startupWatch));
+}
 class SecureDraftStorage implements DraftStorage {
   final _storage=const FlutterSecureStorage();
   static const _key='aivexus.ai_coder.local_drafts.v1';
@@ -15,23 +20,43 @@ class SecureDraftStorage implements DraftStorage {
 
 class CoderApp extends StatelessWidget {
   final DraftStorage storage;
-  const CoderApp({super.key,required this.storage});
-  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage));
+  final Stopwatch? startupWatch;
+  const CoderApp({super.key,required this.storage,this.startupWatch});
+  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage,startupWatch:startupWatch));
 }
 class CoderPage extends StatefulWidget {
   final DraftStorage storage;
-  const CoderPage({super.key,required this.storage});
+  final Stopwatch? startupWatch;
+  const CoderPage({super.key,required this.storage,this.startupWatch});
   @override State<CoderPage> createState()=>_CoderPageState();
 }
-class _CoderPageState extends State<CoderPage> {
+class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
   final input=TextEditingController();
+  // Remains local/idle until the owner opens or requests diagnostic history.
+  final maintenanceDiagnostics=CoderLocalDiagnostics();
+  int? _firstFrameElapsedMs;
   DraftBook book=DraftBook();
   Mode mode=Mode.risparmio;
   String target=pilot;
   int tab=0;
   bool ready=false, busy=true;
   String? failure;
-  @override void initState(){super.initState();load();}
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final watch=widget.startupWatch;
+    if(watch!=null){
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        watch.stop();
+        _firstFrameElapsedMs=watch.elapsedMilliseconds;
+      });
+    }
+    load();
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    // No disk or network work until explicit local capture is enabled.
+    if(state==AppLifecycleState.resumed)maintenanceDiagnostics.recordForeground();
+  }
   Future<void> load() async {
     try {
       final saved=await widget.storage.read();
@@ -41,7 +66,7 @@ class _CoderPageState extends State<CoderPage> {
       if(mounted)setState((){failure='Archivio locale non leggibile: nessun dato verrà sovrascritto.';busy=false;});
     }
   }
-  @override void dispose(){input.dispose();super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);maintenanceDiagnostics.disableCapture();input.dispose();super.dispose();}
   Future<bool> persist(DraftBook next) async {
     if(!ready||busy)return false;
     setState((){busy=true;failure=null;});
@@ -144,7 +169,15 @@ class _CoderPageState extends State<CoderPage> {
   Widget build(BuildContext context) {
     final body = [chat(), jobs(), dudu()][tab];
     return Scaffold(
-      appBar: AppBar(title: const Text('AIVEXUS AI Coder')),
+      appBar: AppBar(title: const Text('AIVEXUS AI Coder'), actions: [
+        IconButton(
+          tooltip: 'Aggiorna e diagnostica',
+          icon: const Icon(Icons.settings),
+          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => CoderMaintenancePage(diagnostics: maintenanceDiagnostics,startupElapsedMs:_firstFrameElapsedMs),
+          )),
+        ),
+      ]),
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 700) {

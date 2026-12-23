@@ -10,12 +10,12 @@ dependencies:
   aivexus_original_updater:
     git:
       url: https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git
-      ref: 5f0b3093c15177dff850a914fcfe52ac7e2fc70a
+      ref: 638ce3b75d81887f6ae671d0953496f2cc2598bc
       path: packages/aivexus_original_updater
   aivexus_original_diagnostics:
     git:
       url: https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git
-      ref: c49f5b0cbbec7f235803d48b338d3ce8eaf2adf1
+      ref: 638ce3b75d81887f6ae671d0953496f2cc2598bc
       path: packages/aivexus_original_diagnostics
 dev_dependencies:
   flutter_test:
