@@ -1,0 +1,22 @@
+name: Owner-private signer guards (synthetic only)
+on:
+  pull_request:
+    paths:
+      - 'clients/aivexus_ai_coder/tool/sign_android_owner_private.py'
+      - 'clients/aivexus_ai_coder/tool/test_sign_android_owner_private.py'
+      - 'clients/aivexus_ai_coder/tool/test_sign_android_sdk_fixture.py'
+      - 'clients/aivexus_ai_coder/tool/qualify_android_unsigned.py'
+      - '.github/workflows/ai-coder-private-signer-guards.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 clients/aivexus_ai_coder/tool/test_sign_android_owner_private.py
+      - run: python3 clients/aivexus_ai_coder/tool/test_sign_android_sdk_fixture.py
+      # Never upload fixture APKs, keys or receipts. Actual signer refuses CI.
