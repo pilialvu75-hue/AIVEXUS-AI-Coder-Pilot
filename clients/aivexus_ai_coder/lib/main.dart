@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
 import 'contract.dart';
 import 'handoff_page.dart';
 
@@ -25,6 +27,8 @@ class CoderPage extends StatefulWidget {
 }
 class _CoderPageState extends State<CoderPage> {
   final input=TextEditingController();
+  // Remains local/idle until the owner opens or requests diagnostic history.
+  final maintenanceDiagnostics=CoderLocalDiagnostics();
   DraftBook book=DraftBook();
   Mode mode=Mode.risparmio;
   String target=pilot;
@@ -144,7 +148,15 @@ class _CoderPageState extends State<CoderPage> {
   Widget build(BuildContext context) {
     final body = [chat(), jobs(), dudu()][tab];
     return Scaffold(
-      appBar: AppBar(title: const Text('AIVEXUS AI Coder')),
+      appBar: AppBar(title: const Text('AIVEXUS AI Coder'), actions: [
+        IconButton(
+          tooltip: 'Aggiorna e diagnostica',
+          icon: const Icon(Icons.settings),
+          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => CoderMaintenancePage(diagnostics: maintenanceDiagnostics),
+          )),
+        ),
+      ]),
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 700) {

@@ -58,6 +58,7 @@ jobs:
           Copy-Item clients/aivexus_ai_coder/pubspec.yaml native/
           Copy-Item clients/aivexus_ai_coder/pubspec.lock native/
           Copy-Item clients/aivexus_ai_coder/analysis_options.yaml native/
+          Copy-Item clients/aivexus_ai_coder/maintenance native/maintenance -Recurse
           Copy-Item clients/aivexus_ai_coder/lib/* native/lib/ -Recurse -Force
           if (Test-Path native/test) { Remove-Item native/test -Recurse }
           Copy-Item clients/aivexus_ai_coder/test native/test -Recurse
