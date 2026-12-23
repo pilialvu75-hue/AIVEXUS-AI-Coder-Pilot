@@ -13,3 +13,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools -v
+      - name: Test Copilot proposal runtime gate without credentials
+        working-directory: copilot-probe-v2
+        run: node --test probe.test.mjs
