@@ -65,9 +65,12 @@ def text_reply(data, route):
 def candidates(env,messages):
     # Gemini/NVIDIA require explicit confirmation of free-only project/endpoint
     # before putting their key into this isolated pilot.
-    key=env.get("OPENROUTER_API_KEY")
-    if key:
-        yield ("openrouter-nemotron", OPENROUTER, free_payload(MAIN_MODEL,messages), {"Authorization":"Bearer "+key})
+    key=env.get("GEMINI_API_KEY")
+    if key and env.get("GEMINI_FREE_VERIFIED")=="true":
+        yield ("gemini",GEMINI,{"systemInstruction":{"parts":[{"text":messages[0]["content"]}]},
+           "contents":[{"role":"user","parts":[{"text":messages[1]["content"]}]}],
+           "generationConfig":{"maxOutputTokens":2048,"temperature":0.1,"responseMimeType":"application/json"}},
+           {"x-goog-api-key":key})
     key=env.get("NVIDIA_API_KEY")
     if key and env.get("NVIDIA_FREE_VERIFIED")=="true" and env.get("NVIDIA_KIMI_FREE_VERIFIED")=="true":
         yield ("nvidia-kimi",NVIDIA,{"model":"moonshotai/kimi-k3.1-pro","messages":messages,
@@ -75,12 +78,9 @@ def candidates(env,messages):
     if key and env.get("NVIDIA_FREE_VERIFIED")=="true":
         yield ("nvidia-nemotron",NVIDIA,{"model":"nvidia/nemotron-3-ultra-550b-a55b","messages":messages,
             "max_tokens":2048,"temperature":0.1},{"Authorization":"Bearer "+key})
-    key=env.get("GEMINI_API_KEY")
-    if key and env.get("GEMINI_FREE_VERIFIED")=="true":
-        yield ("gemini",GEMINI,{"systemInstruction":{"parts":[{"text":messages[0]["content"]}]},
-           "contents":[{"role":"user","parts":[{"text":messages[1]["content"]}]}],
-           "generationConfig":{"maxOutputTokens":2048,"temperature":0.1,"responseMimeType":"application/json"}},
-           {"x-goog-api-key":key})
+    key=env.get("OPENROUTER_API_KEY")
+    if key:
+        yield ("openrouter-nemotron", OPENROUTER, free_payload(MAIN_MODEL,messages), {"Authorization":"Bearer "+key})
     key=env.get("OPENROUTER_API_KEY")
     if key:
         yield ("openrouter-particle",OPENROUTER,free_payload(PARTICLE_MODEL,messages),{"Authorization":"Bearer "+key})
