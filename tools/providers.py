@@ -2,7 +2,7 @@
 import json
 import urllib.error
 import urllib.request
-from urllib.parse import urlparse
+from enum import Enum
 
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -13,6 +13,24 @@ PARTICLE_MODEL = "particle-ai/particle-1:free"
 MAX_RESPONSE = 128000
 # Mistral Free currently has no API allowance; not admitted to this router.
 MISTRAL_STATUS = "disabled-no-free-api-allowance"
+
+class RoutingMode(str, Enum):
+    RISPARMIO = "risparmio"
+    POTENZA = "potenza"
+
+def routing_mode(value=None):
+    if value is None:
+        return RoutingMode.RISPARMIO
+    return RoutingMode(value)
+
+def copilot_ready(env, client):
+    # This gate is independent of route preference and the SDK smoke test.
+    # No built-in Copilot proposal adapter exists yet. All flags and a
+    # dedicated callable are required; the workflow deliberately passes none.
+    return (callable(client) and bool(env.get("COPILOT_GITHUB_TOKEN"))
+            and env.get("COPILOT_INCLUDED_CREDITS_VERIFIED") == "true"
+            and env.get("COPILOT_HARD_STOP_VERIFIED") == "true"
+            and env.get("COPILOT_PROPOSAL_VERIFIED") == "true")
 
 class ProviderUnavailable(Exception):
     pass
@@ -65,9 +83,12 @@ def text_reply(data, route):
 def candidates(env,messages):
     # Gemini/NVIDIA require explicit confirmation of free-only project/endpoint
     # before putting their key into this isolated pilot.
-    key=env.get("OPENROUTER_API_KEY")
-    if key:
-        yield ("openrouter-nemotron", OPENROUTER, free_payload(MAIN_MODEL,messages), {"Authorization":"Bearer "+key})
+    key=env.get("GEMINI_API_KEY")
+    if key and env.get("GEMINI_FREE_VERIFIED")=="true":
+        yield ("gemini",GEMINI,{"systemInstruction":{"parts":[{"text":messages[0]["content"]}]},
+           "contents":[{"role":"user","parts":[{"text":messages[1]["content"]}]}],
+           "generationConfig":{"maxOutputTokens":2048,"temperature":0.1,"responseMimeType":"application/json"}},
+           {"x-goog-api-key":key})
     key=env.get("NVIDIA_API_KEY")
     if key and env.get("NVIDIA_FREE_VERIFIED")=="true" and env.get("NVIDIA_KIMI_FREE_VERIFIED")=="true":
         yield ("nvidia-kimi",NVIDIA,{"model":"moonshotai/kimi-k3.1-pro","messages":messages,
@@ -75,24 +96,47 @@ def candidates(env,messages):
     if key and env.get("NVIDIA_FREE_VERIFIED")=="true":
         yield ("nvidia-nemotron",NVIDIA,{"model":"nvidia/nemotron-3-ultra-550b-a55b","messages":messages,
             "max_tokens":2048,"temperature":0.1},{"Authorization":"Bearer "+key})
-    key=env.get("GEMINI_API_KEY")
-    if key and env.get("GEMINI_FREE_VERIFIED")=="true":
-        yield ("gemini",GEMINI,{"systemInstruction":{"parts":[{"text":messages[0]["content"]}]},
-           "contents":[{"role":"user","parts":[{"text":messages[1]["content"]}]}],
-           "generationConfig":{"maxOutputTokens":2048,"temperature":0.1,"responseMimeType":"application/json"}},
-           {"x-goog-api-key":key})
+    key=env.get("OPENROUTER_API_KEY")
+    if key:
+        yield ("openrouter-nemotron", OPENROUTER, free_payload(MAIN_MODEL,messages), {"Authorization":"Bearer "+key})
     key=env.get("OPENROUTER_API_KEY")
     if key:
         yield ("openrouter-particle",OPENROUTER,free_payload(PARTICLE_MODEL,messages),{"Authorization":"Bearer "+key})
         yield ("openrouter-flint",OPENROUTER,free_payload(FLINT_MODEL,messages),{"Authorization":"Bearer "+key})
 
-def route(env,messages):
-    for name,url,payload,headers in candidates(env,messages):
-        try:
-            result = text_reply(reply(url,payload,headers),name)
-        except ProviderUnavailable:
-            print("PROVIDER_UNAVAILABLE",name)
+def planned_routes(env, messages, mode=None, *, copilot_client=None):
+    """Report preference, distinguishing eligible routes from a gated Copilot."""
+    selected = routing_mode(mode)
+    free = [(candidate[0], True) for candidate in candidates(env, messages)]
+    copilot = [("copilot", copilot_ready(env, copilot_client))]
+    return copilot + free if selected is RoutingMode.POTENZA else free + copilot
+
+def route(env, messages, mode=None, *, copilot_client=None):
+    """Try authorized providers only, in the chosen order.
+
+    Future Copilot adapter contract: callable(messages) returns a complete
+    proposal string. Only ProviderUnavailable permits failover; refusal,
+    malformed output and unknown failures stop safely. No adapter is installed
+    in the current workflow; an entitlement probe alone cannot authorize it.
+    """
+    selected = routing_mode(mode)
+    free = {candidate[0]: candidate[1:] for candidate in candidates(env, messages)}
+    for name, enabled in planned_routes(env, messages, selected, copilot_client=copilot_client):
+        if not enabled:
+            print("PROVIDER_SKIPPED", name, "UNVERIFIED_OR_UNAVAILABLE_ADAPTER")
             continue
-        print("PROVIDER_RESPONDED",name)
+        try:
+            if name == "copilot":
+                result = copilot_client(messages)
+                if (not isinstance(result, str) or not result or
+                        len(result.encode("utf-8")) > MAX_RESPONSE):
+                    raise ProviderRefused("invalid Copilot proposal")
+            else:
+                url, payload, headers = free[name]
+                result = text_reply(reply(url, payload, headers), name)
+        except ProviderUnavailable:
+            print("PROVIDER_UNAVAILABLE", name)
+            continue
+        print("PROVIDER_RESPONDED", name)
         return result
-    raise ProviderUnavailable("no confirmed free provider available")
+    raise ProviderUnavailable("no confirmed authorized provider available")

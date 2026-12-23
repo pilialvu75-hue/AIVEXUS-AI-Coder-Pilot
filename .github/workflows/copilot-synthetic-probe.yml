@@ -1,0 +1,30 @@
+name: Copilot included-credit synthetic probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' && github.event.repository.private == false && github.actor_id == '277179741' && github.ref == 'refs/heads/main' && vars.COPILOT_INCLUDED_CREDITS_VERIFIED == 'true' && vars.COPILOT_HARD_STOP_VERIFIED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned SDK without scripts or credentials
+        working-directory: copilot-probe-v2
+        run: |
+          node -e "if (+process.versions.node.split('.')[0] < 22) process.exit(1)"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node import-check.mjs
+          node --test probe.test.mjs
+      - name: One fixed synthetic prompt using the owner's verified included credits
+        working-directory: copilot-probe-v2
+        env:
+          COPILOT_INCLUDED_CREDITS_VERIFIED: ${{ vars.COPILOT_INCLUDED_CREDITS_VERIFIED }}
+          COPILOT_HARD_STOP_VERIFIED: ${{ vars.COPILOT_HARD_STOP_VERIFIED }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: node probe.mjs

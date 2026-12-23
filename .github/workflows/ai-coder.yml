@@ -15,7 +15,8 @@ jobs:
       github.event.comment.user.id == 277179741 &&
       github.event.issue.user.id == 277179741 &&
       github.event.issue.pull_request == null &&
-      github.event.comment.body == '/ai correggi la somma in demo/calculator.py'
+      (github.event.comment.body == '/ai correggi la somma in demo/calculator.py' ||
+       github.event.comment.body == '/ai-potenza correggi la somma in demo/calculator.py')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
