@@ -14,6 +14,7 @@ NVIDIA Kimi K3.1 Pro/Nemotron and Gemini Helium are optional development-only fa
 free-only access has been verified and the owner has stored their keys as Actions
 secrets and explicitly set the respective verification variables. Mistral direct
 API access is disabled: its Free plan currently does not include API calls.
+The configured order is Gemini (only when verified), verified NVIDIA Kimi/Nemotron, then OpenRouter Nemotron, Particle-1 and Flint. Copilot is planned ahead of these routes but stays disabled until included-credit billing and dedicated credentials are verified. No paid overage.
 An unavailable/unauthorized provider is skipped as appropriate. Policy refusal,
 invalid request, invalid model proposal or unsafe path stops the job. No paid fallback.
 The exact command and synthetic fixture only are sent to the provider.
