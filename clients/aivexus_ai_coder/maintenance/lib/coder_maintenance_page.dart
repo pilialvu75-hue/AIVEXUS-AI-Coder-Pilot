@@ -5,8 +5,9 @@ import 'coder_local_diagnostics.dart';
 /// the actual local diagnostic projection. A release channel has not yet
 /// been authorized, so this page never pretends that an update was checked.
 class CoderMaintenancePage extends StatefulWidget {
-  const CoderMaintenancePage({super.key, required this.diagnostics});
+  const CoderMaintenancePage({super.key, required this.diagnostics, this.startupElapsedMs});
   final CoderLocalDiagnostics diagnostics;
+  final int? startupElapsedMs;
 
   @override
   State<CoderMaintenancePage> createState() => _CoderMaintenancePageState();
@@ -16,6 +17,24 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
   String? _preview;
   bool _busy = false;
   bool _failed = false;
+
+  Future<void> _setCapture(bool enabled) async {
+    if (_busy) return;
+    setState(() { _busy = true; _failed = false; });
+    try {
+      if (enabled) {
+        await widget.diagnostics.enableCapture(
+          confirmed: true, startupElapsedMs: widget.startupElapsedMs,
+        );
+      } else {
+        widget.diagnostics.disableCapture();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _read() async {
     if (_busy) return;
@@ -66,6 +85,12 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
       const Divider(),
       const Text('Diagnostica locale', style: TextStyle(fontWeight: FontWeight.bold)),
       const Text('Solo eventi tecnici filtrati. Nessun invio al repository pubblico.'),
+      SwitchListTile(
+        title: const Text('Attiva diagnostica locale per questa sessione'),
+        subtitle: const Text('Registra avvio e ritorno in primo piano. Nessun testo delle conversazioni. Si disattiva chiudendo l’app.'),
+        value: widget.diagnostics.captureEnabled,
+        onChanged: _busy ? null : _setCapture,
+      ),
       OutlinedButton(onPressed: _busy ? null : _read, child: const Text('Mostra registro locale')),
       OutlinedButton(onPressed: _busy ? null : _clear, child: const Text('Azzera registro locale')),
       if (_busy) const LinearProgressIndicator(),
