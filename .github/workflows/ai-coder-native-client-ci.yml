@@ -46,7 +46,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = flutter --version --machine | ConvertFrom-Json
+          # First invocation on a bare Windows SDK initializes its Dart tool cache.
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter initialization failed' }
+          $versionJson = flutter --version --machine | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter machine version failed' }
+          $version = $versionJson.Trim() | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $version.frameworkVersion -ne '3.47.5' -or $version.frameworkRevision -ne '6a19cca56475dbfba1478ee68d7bd0c2ef891da1') { throw 'Unexpected Flutter version' }
           flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
           if ($LASTEXITCODE -ne 0) { throw 'Flutter project creation failed' }
@@ -61,6 +66,9 @@ jobs:
       - name: Resolve dependencies
         working-directory: native
         run: flutter pub get
+      - name: Format and parse source
+        working-directory: native
+        run: dart format lib test
       - name: Analyze
         working-directory: native
         run: flutter analyze

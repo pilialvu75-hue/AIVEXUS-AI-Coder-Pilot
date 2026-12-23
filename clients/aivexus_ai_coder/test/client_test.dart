@@ -14,8 +14,11 @@ void main(){
     await tester.pumpWidget(CoderApp(storage:storage));
     await tester.pumpAndSettle();
     expect(find.text('Dudù — supervisore · non collegato'),findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(FilledButton,'Invia (non collegato)'));
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Invia (non collegato)')).onPressed,isNull);
+    await tester.ensureVisible(find.text('Potenza'));
     await tester.tap(find.text('Potenza'));
+    await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField),'Prova');
     await tester.ensureVisible(find.text('Salva bozza locale'));
     await tester.tap(find.text('Salva bozza locale'));
@@ -28,5 +31,19 @@ void main(){
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Salva bozza locale')).onPressed,isNull);
     expect(storage.data,'broken');
+  });
+  testWidgets('Mobile navigation exposes disconnected supervisor and jobs', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(CoderApp(storage:MemoryStorage()));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar),findsOneWidget);
+    await tester.tap(find.text('Dudù'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dudù · collegamento privato'),findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Collega Dudù tramite servizio privato')).onPressed,isNull);
+    await tester.tap(find.text('Lavori'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lavori e verifiche'),findsOneWidget);
   });
 }

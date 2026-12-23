@@ -108,8 +108,65 @@ class _CoderPageState extends State<CoderPage> {
     link('Apri ChatGPT ufficiale','https://chatgpt.com/'),
     const Text('Collegamento esterno volontario, non trasferisce il prompt. Voce e sincronizzazione richiederanno un servizio autorizzato.'),
   ]);
-  @override Widget build(BuildContext context){
-    final body=[chat(),jobs(),dudu()][tab];
-    return Scaffold(appBar:AppBar(title:const Text('AIVEXUS AI Coder')),body:LayoutBuilder(builder:(context,c)=>c.maxWidth>=700?Row(children:[NavigationRail(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),labelType:NavigationRailLabelType.all,destinations:const [NavigationRailDestination(icon:Icon(Icons.chat),label:Text('Chat')),NavigationRailDestination(icon:Icon(Icons.assignment),label:Text('Lavori')),NavigationRailDestination(icon:Icon(Icons.support_agent),label:Text('Dudù'))]),const VerticalDivider(width:1),Expanded(child:body)]):Column(children:[Expanded(child:body),NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.chat),label:'Chat'),NavigationDestination(icon:Icon(Icons.assignment),label:'Lavori'),NavigationDestination(icon:Icon(Icons.support_agent),label:'Dudù')])]));
+  @override
+  Widget build(BuildContext context) {
+    final body = [chat(), jobs(), dudu()][tab];
+    return Scaffold(
+      appBar: AppBar(title: const Text('AIVEXUS AI Coder')),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 700) {
+            return Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: tab,
+                  onDestinationSelected: (i) => setState(() => tab = i),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.chat),
+                      label: Text('Chat'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.assignment),
+                      label: Text('Lavori'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.support_agent),
+                      label: Text('Dudù'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            );
+          }
+          return Column(
+            children: [
+              Expanded(child: body),
+              NavigationBar(
+                selectedIndex: tab,
+                onDestinationSelected: (i) => setState(() => tab = i),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.chat),
+                    label: 'Chat',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.assignment),
+                    label: 'Lavori',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.support_agent),
+                    label: 'Dudù',
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
