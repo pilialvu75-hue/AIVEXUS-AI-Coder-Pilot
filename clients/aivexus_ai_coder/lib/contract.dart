@@ -18,18 +18,33 @@ class Draft {
   Map<String, Object> toJson() => {'prompt':prompt,'target':target,'mode':mode.name};
   factory Draft.fromJson(Map<String,dynamic> x) => Draft(x['prompt'] as String,x['target'] as String,Mode.values.byName(x['mode'] as String));
 }
+// Unverified pasted user note; never part of ThreadEvent or authenticated chat.
+class ExternalNote {
+  final String target, text;
+  ExternalNote(this.target, this.text) {
+    if (!targets.contains(target) || text.trim().isEmpty || text.length > 8000) {
+      throw const FormatException('Invalid external note');
+    }
+  }
+  Map<String,Object> toJson() => {'target':target,'text':text};
+  factory ExternalNote.fromJson(Map<String,dynamic> x) =>
+      ExternalNote(x['target'] as String,x['text'] as String);
+}
 class DraftBook {
   final List<Draft> drafts;
-  DraftBook([Iterable<Draft> items = const []]) : drafts = List.unmodifiable(items) {
-    if (drafts.length > 10) throw const FormatException('Limit reached');
+  final List<ExternalNote> notes;
+  DraftBook([Iterable<Draft> items = const [], Iterable<ExternalNote> savedNotes = const []]) : drafts = List.unmodifiable(items), notes = List.unmodifiable(savedNotes) {
+    if (drafts.length > 10 || notes.length > 10) throw const FormatException('Limit reached');
   }
-  DraftBook append(Draft d) => DraftBook([...drafts,d]);
-  DraftBook remove(int i) => DraftBook([...drafts]..removeAt(i));
-  String encode() => jsonEncode({'version':1,'drafts':drafts.map((d)=>d.toJson()).toList()});
+  DraftBook append(Draft d) => DraftBook([...drafts,d], notes);
+  DraftBook remove(int i) => DraftBook([...drafts]..removeAt(i), notes);
+  DraftBook appendNote(ExternalNote note) => DraftBook(drafts,[...notes,note]);
+  DraftBook removeNote(int i) => DraftBook(drafts,[...notes]..removeAt(i));
+  String encode() => jsonEncode({'version':1,'drafts':drafts.map((d)=>d.toJson()).toList(),'externalNotes':notes.map((n)=>n.toJson()).toList()});
   factory DraftBook.decode(String text) {
     final x = jsonDecode(text) as Map<String,dynamic>;
     if (x['version'] != 1) throw const FormatException('Unknown local archive');
-    return DraftBook((x['drafts'] as List).map((d)=>Draft.fromJson(d as Map<String,dynamic>)));
+    return DraftBook((x['drafts'] as List).map((d)=>Draft.fromJson(d as Map<String,dynamic>)), (x['externalNotes'] as List? ?? const []).map((n)=>ExternalNote.fromJson(n as Map<String,dynamic>)));
   }
 }
 abstract class DraftStorage {

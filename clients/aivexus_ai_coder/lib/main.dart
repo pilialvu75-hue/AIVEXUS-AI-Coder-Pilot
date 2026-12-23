@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'contract.dart';
+import 'handoff_page.dart';
 
 void main() => runApp(CoderApp(storage: SecureDraftStorage()));
 class SecureDraftStorage implements DraftStorage {
@@ -65,6 +66,28 @@ class _CoderPageState extends State<CoderPage> {
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Eliminare questa bozza locale?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Elimina'))]));
     if(ok==true&&mounted)await persist(book.remove(index));
   }
+  Future<bool> saveExternalNote(ExternalNote note) async {
+    try {
+      return await persist(book.appendNote(note));
+    } on FormatException {
+      return false;
+    }
+  }
+  Future<void> deleteExternalNote(int index) async {
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Eliminare questa nota esterna locale?'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Elimina')),
+      ],
+    ));
+    if(yes==true&&mounted)await persist(book.removeNote(index));
+  }
+  void manualHandoff() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder:(_)=>ManualHandoffPage(drafts:book.drafts,onSave:saveExternalNote),
+    ));
+  }
   static const github='https://github.com/pilialvu75-hue/AIVEXUS-AI-Coder-Pilot';
   Future<void> open(String url) async {
     try {
@@ -106,6 +129,15 @@ class _CoderPageState extends State<CoderPage> {
     const Text('Collegamento bidirezionale non disponibile. Questa app non è autenticata presso ChatGPT; non simula risposte di Dudù.'),
     const FilledButton(onPressed:null,child:Text('Collega Dudù tramite servizio privato')),
     link('Apri ChatGPT ufficiale','https://chatgpt.com/'),
+    OutlinedButton(onPressed:ready&&!busy&&book.drafts.isNotEmpty?manualHandoff:null,
+      child:const Text('Passaggio manuale da bozza salvata')),
+    const Text('Copia e incolla espliciti, nessuna sincronizzazione e nessun invio automatico.'),
+    const Text('Note esterne non verificate — archivio locale'),
+    for(var i=0;i<book.notes.length;i++)Card(child:ListTile(
+      title:Text(book.notes[i].text),
+      subtitle:Text('Nota esterna non verificata · '+book.notes[i].target),
+      trailing:IconButton(tooltip:'Elimina nota',onPressed:busy?null:()=>deleteExternalNote(i),icon:const Icon(Icons.delete_outline)),
+    )),
     const Text('Collegamento esterno volontario, non trasferisce il prompt. Voce e sincronizzazione richiederanno un servizio autorizzato.'),
   ]);
   @override
