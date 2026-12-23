@@ -1,0 +1,172 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'contract.dart';
+
+void main() => runApp(CoderApp(storage: SecureDraftStorage()));
+class SecureDraftStorage implements DraftStorage {
+  final _storage=const FlutterSecureStorage();
+  static const _key='aivexus.ai_coder.local_drafts.v1';
+  @override Future<String?> read() => _storage.read(key:_key);
+  @override Future<void> write(String value) => _storage.write(key:_key,value:value);
+}
+
+class CoderApp extends StatelessWidget {
+  final DraftStorage storage;
+  const CoderApp({super.key,required this.storage});
+  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage));
+}
+class CoderPage extends StatefulWidget {
+  final DraftStorage storage;
+  const CoderPage({super.key,required this.storage});
+  @override State<CoderPage> createState()=>_CoderPageState();
+}
+class _CoderPageState extends State<CoderPage> {
+  final input=TextEditingController();
+  DraftBook book=DraftBook();
+  Mode mode=Mode.risparmio;
+  String target=pilot;
+  int tab=0;
+  bool ready=false, busy=true;
+  String? failure;
+  @override void initState(){super.initState();load();}
+  Future<void> load() async {
+    try {
+      final saved=await widget.storage.read();
+      if(!mounted)return;
+      setState((){book=saved==null?DraftBook():DraftBook.decode(saved);ready=true;busy=false;});
+    } catch (_) {
+      if(mounted)setState((){failure='Archivio locale non leggibile: nessun dato verrà sovrascritto.';busy=false;});
+    }
+  }
+  @override void dispose(){input.dispose();super.dispose();}
+  Future<bool> persist(DraftBook next) async {
+    if(!ready||busy)return false;
+    setState((){busy=true;failure=null;});
+    try{
+      await widget.storage.write(next.encode());
+      if(mounted)setState((){book=next;busy=false;});
+      return mounted;
+    } catch (_) {
+      if(mounted)setState((){busy=false;failure='Salvataggio non riuscito. I dati precedenti sono conservati.';});
+      return false;
+    }
+  }
+  Future<void> save() async {
+    try {
+      final next=book.append(Draft(input.text.trim(),target,mode));
+      if(await persist(next))input.clear();
+    } catch (_) {
+      if(mounted)setState(()=>failure='Inserisci un testo (massimo 2000 caratteri); massimo 10 bozze.');
+    }
+  }
+  Future<void> remove(int index) async {
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Eliminare questa bozza locale?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Elimina'))]));
+    if(ok==true&&mounted)await persist(book.remove(index));
+  }
+  static const github='https://github.com/pilialvu75-hue/AIVEXUS-AI-Coder-Pilot';
+  Future<void> open(String url) async {
+    try {
+      if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;
+    }catch(_){}
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Impossibile aprire il collegamento.')));
+  }
+  Widget link(String title,String url)=>OutlinedButton(onPressed:()=>open(url),child:Text(title));
+  Widget chat()=>ListView(padding:const EdgeInsets.all(16),children:[
+    Text('Chat a tre · anteprima locale',style:Theme.of(context).textTheme.headlineSmall),
+    const Text('Roberto — proprietario · Bozze locali'),
+    const Text('Dudù — supervisore · non collegato'),
+    const Text('AI Coder — esecutore · non collegato'),
+    const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Il servizio condiviso non è collegato. Invio, identità verificata e sincronizzazione sono indisponibili. Nessuna risposta simulata.'))),
+    DropdownButton<String>(value:target,isExpanded:true,items:targets.map((t)=>DropdownMenuItem(value:t,child:Text(t))).toList(),onChanged:busy?null:(t)=>setState(()=>target=t!)),
+    Wrap(spacing:8,children:Mode.values.map((m)=>ChoiceChip(label:Text(m==Mode.risparmio?'Risparmio':'Potenza'),selected:mode==m,onSelected:busy?null:(_)=>setState(()=>mode=m))).toList()),
+    Text(mode==Mode.risparmio?'Priorità ai modelli gratuiti; Copilot solo come ultima riserva se autorizzato.':'Copilot prima se disponibile nel limite autorizzato, poi modelli gratuiti. Nessun costo extra automatico.'),
+    TextField(controller:input,enabled:!busy,maxLength:2000,minLines:2,maxLines:5,decoration:const InputDecoration(labelText:'Scrivi il tuo prompt',border:OutlineInputBorder())),
+    if(failure!=null)Text(failure!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    Wrap(spacing:8,children:[FilledButton(onPressed:ready&&!busy?save:null,child:const Text('Salva bozza locale')),const FilledButton(onPressed:null,child:Text('Invia (non collegato)'))]),
+    const SizedBox(height:18),
+    const Text('Bozze locali — non inviate'),
+    for(var i=0;i<book.drafts.length;i++)Card(child:ListTile(title:Text(book.drafts[i].prompt),subtitle:Text('Bozza · '+book.drafts[i].target+' · '+book.drafts[i].mode.name),trailing:IconButton(tooltip:'Elimina bozza',onPressed:busy?null:()=>remove(i),icon:const Icon(Icons.delete_outline)))),
+  ]);
+  Widget jobs()=>ListView(padding:const EdgeInsets.all(16),children:[
+    Text('Lavori e verifiche',style:Theme.of(context).textTheme.headlineSmall),
+    const Text('Nessun lavoro condiviso sincronizzato. I seguenti link sono riferimenti al pilot pubblico, non stato in tempo reale.'),
+    const SizedBox(height:16),
+    const Text('PR #2: esempio storico della correzione del calcolatore.'),
+    Wrap(spacing:8,children:[link('Apri PR #2',github+'/pull/2'),link('Apri Actions',github+'/actions'),link('Apri Issue pilot',github+'/issues/1')]),
+    const SizedBox(height:16),
+    SelectableText(mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py'),
+    OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py')),child:const Text('Copia comando pilot (non invia)')),
+    const Text('Sono supportati solo i comandi esatti del pilot. Non inserire codice privato o credenziali nel pilot pubblico.'),
+  ]);
+  Widget dudu()=>ListView(padding:const EdgeInsets.all(16),children:[
+    Text('Dudù · collegamento privato',style:Theme.of(context).textTheme.headlineSmall),
+    const Text('Obiettivo: dialogo autentico a tre fra utente, Dudù e il modello esecutore, con stato, revisione, PR e test nella stessa conversazione.'),
+    const Text('Collegamento bidirezionale non disponibile. Questa app non è autenticata presso ChatGPT; non simula risposte di Dudù.'),
+    const FilledButton(onPressed:null,child:Text('Collega Dudù tramite servizio privato')),
+    link('Apri ChatGPT ufficiale','https://chatgpt.com/'),
+    const Text('Collegamento esterno volontario, non trasferisce il prompt. Voce e sincronizzazione richiederanno un servizio autorizzato.'),
+  ]);
+  @override
+  Widget build(BuildContext context) {
+    final body = [chat(), jobs(), dudu()][tab];
+    return Scaffold(
+      appBar: AppBar(title: const Text('AIVEXUS AI Coder')),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 700) {
+            return Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: tab,
+                  onDestinationSelected: (i) => setState(() => tab = i),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.chat),
+                      label: Text('Chat'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.assignment),
+                      label: Text('Lavori'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.support_agent),
+                      label: Text('Dudù'),
+                    ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            );
+          }
+          return Column(
+            children: [
+              Expanded(child: body),
+              NavigationBar(
+                selectedIndex: tab,
+                onDestinationSelected: (i) => setState(() => tab = i),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.chat),
+                    label: 'Chat',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.assignment),
+                    label: 'Lavori',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.support_agent),
+                    label: 'Dudù',
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
