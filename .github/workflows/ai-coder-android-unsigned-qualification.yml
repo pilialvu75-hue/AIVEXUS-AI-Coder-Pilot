@@ -1,0 +1,56 @@
+name: Android unsigned release qualification
+on:
+  pull_request:
+    paths:
+      - 'clients/aivexus_ai_coder/**'
+      - '.github/workflows/ai-coder-android-unsigned-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  unsigned-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.47.5"
+          cache: false
+      - name: Test release qualification guards
+        run: python3 clients/aivexus_ai_coder/tool/test_qualify_android_unsigned.py
+      - name: Materialize exact native client and explicitly unsigned release
+        run: |
+          set -euo pipefail
+          flutter --version --machine | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["frameworkVersion"]=="3.47.5" and v["frameworkRevision"]=="6a19cca56475dbfba1478ee68d7bd0c2ef891da1"'
+          flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
+          cp clients/aivexus_ai_coder/{pubspec.yaml,pubspec.lock,analysis_options.yaml} native/
+          cp -r clients/aivexus_ai_coder/{lib,maintenance,installer} native/
+          rm -rf native/test
+          cp -r clients/aivexus_ai_coder/test native/test
+          python3 clients/aivexus_ai_coder/tool/prepare_native.py native
+          python3 clients/aivexus_ai_coder/tool/qualify_android_unsigned.py prepare native
+          git rev-parse HEAD
+      - name: Resolve exact reviewed lock
+        working-directory: native
+        run: |
+          flutter pub get --enforce-lockfile
+          cmp pubspec.lock ../clients/aivexus_ai_coder/pubspec.lock
+      - name: Build unsigned Android release
+        working-directory: native
+        run: flutter build apk --release --no-pub
+      - name: Verify real APK identity, native ABIs, unsigned status and hash
+        run: |
+          set -euo pipefail
+          apk=native/build/app/outputs/flutter-apk/app-release.apk
+          test -f "$apk"
+          python3 clients/aivexus_ai_coder/tool/qualify_android_unsigned.py qualify native "$apk"             --source-commit "$(git rev-parse HEAD)"             --receipt "$RUNNER_TEMP/unsigned-android-qualification.json"
+      # Only public build metadata, never APK bytes, signing inputs or a release.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AI-Coder-Android-unsigned-qualification-receipt
+          path: ${{ runner.temp }}/unsigned-android-qualification.json
+          if-no-files-found: error
+          retention-days: 7
