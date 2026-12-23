@@ -1,0 +1,58 @@
+name: NVIDIA developer API synthetic probe
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nvidia-synthetic-probe.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' && github.event.repository.private == false && github.actor_id == '277179741' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3-ultra-550b-a55b']
+    steps:
+      - name: Test only fixed arithmetic prompt against free developer endpoint
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          PROBE_MODEL: ${{ matrix.model }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+          key = os.environ.get("NVIDIA_API_KEY")
+          model = os.environ["PROBE_MODEL"]
+          if not key:
+              print("PROBE_ABSENT", model)
+              sys.exit(1)
+          if model not in ("moonshotai/kimi-k3.1-pro", "nvidia/nemotron-3-ultra-550b-a55b"):
+              sys.exit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise RuntimeError("redirect refused")
+          url = "https://integrate.api.nvidia.com/v1/chat/completions"
+          payload = {"model": model, "messages": [{"role":"user","content":"What is two plus two? Return only the digit 4, no explanation."}], "max_tokens": 1024, "temperature": 0.1, "stream": False}
+          if model.startswith("moonshotai/"):
+              payload["reasoning_effort"] = "low"
+          start = time.monotonic()
+          try:
+              req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+              with urllib.request.build_opener(NoRedirect()).open(req, timeout=100) as response:
+                  raw=response.read(128001)
+                  status=response.status
+              if len(raw)>128000:
+                  raise ValueError("response cap")
+              c=json.loads(raw)["choices"][0]
+              answer=c["message"].get("content")
+              ok=status==200 and c.get("finish_reason")=="stop" and isinstance(answer,str) and answer.strip()=="4"
+              print("PROBE_RESULT", model, "HTTP", status, "PASS" if ok else "FAIL", "seconds", round(time.monotonic()-start,1))
+              sys.exit(0 if ok else 1)
+          except urllib.error.HTTPError as error:
+              print("PROBE_HTTP",model,error.code)
+              sys.exit(1)
+          except Exception as error:
+              print("PROBE_TRANSPORT_OR_FORMAT", model, type(error).__name__)
+              sys.exit(1)
+          PY
