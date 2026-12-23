@@ -56,7 +56,7 @@ jobs:
           flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
           if ($LASTEXITCODE -ne 0) { throw 'Flutter project creation failed' }
           Copy-Item clients/aivexus_ai_coder/pubspec.yaml native/
-          if (Test-Path clients/aivexus_ai_coder/pubspec.lock) { Copy-Item clients/aivexus_ai_coder/pubspec.lock native/ }
+          Copy-Item clients/aivexus_ai_coder/pubspec.lock native/
           Copy-Item clients/aivexus_ai_coder/analysis_options.yaml native/
           Copy-Item clients/aivexus_ai_coder/lib/* native/lib/ -Recurse -Force
           if (Test-Path native/test) { Remove-Item native/test -Recurse }
@@ -68,20 +68,9 @@ jobs:
         working-directory: native
         shell: pwsh
         run: |
-          if (Test-Path ../clients/aivexus_ai_coder/pubspec.lock) {
-            flutter pub get --enforce-lockfile
-            if ($LASTEXITCODE -ne 0) { throw 'Locked dependency resolution failed' }
-            if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash -ne (Get-FileHash ../clients/aivexus_ai_coder/pubspec.lock -Algorithm SHA256).Hash) { throw 'Dependency lock changed' }
-          } else {
-            flutter pub get
-            if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed' }
-            # Bootstrap the exact generated public package lock for commit/review.
-            if ($env:RUNNER_OS -eq 'Linux') {
-              Write-Output 'AIVEXUS-LOCK-BEGIN'
-              Get-Content pubspec.lock
-              Write-Output 'AIVEXUS-LOCK-END'
-            }
-          }
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Locked dependency resolution failed' }
+          if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash -ne (Get-FileHash ../clients/aivexus_ai_coder/pubspec.lock -Algorithm SHA256).Hash) { throw 'Dependency lock changed' }
       - name: Format and parse source
         working-directory: native
         run: dart format lib test
