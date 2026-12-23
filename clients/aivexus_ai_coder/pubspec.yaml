@@ -1,0 +1,16 @@
+name: aivexus_ai_coder
+description: Independent AIVEXUS chat client for Android and Windows.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: 10.3.1
+  url_launcher: 6.3.3
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

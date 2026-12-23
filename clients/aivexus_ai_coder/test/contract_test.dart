@@ -1,0 +1,26 @@
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/contract.dart';
+void main(){
+  test('Mode and target survive restart',(){
+    final book=DraftBook().append(Draft('task',pilot,Mode.potenza));
+    final recovered=DraftBook.decode(book.encode());
+    expect(recovered.drafts.single.mode,Mode.potenza);
+    expect(recovered.drafts.single.target,pilot);
+  });
+  test('Reject empty or unknown repository',(){
+    expect(()=>Draft('',pilot,Mode.risparmio),throwsFormatException);
+    expect(()=>Draft('a','unknown',Mode.risparmio),throwsFormatException);
+  });
+  test('Do not silently remove old drafts',(){
+    final book=DraftBook(List.generate(10,(i)=>Draft('$i',pilot,Mode.risparmio)));
+    expect(()=>book.append(Draft('11',pilot,Mode.risparmio)),throwsFormatException);
+    expect(book.drafts.length,10);
+  });
+  test('Reject unsupported archive version',()=>expect(()=>DraftBook.decode('{"version":2}'),throwsFormatException));
+  test('Reject forged supervisor and unscoped threads',(){
+    final event={'actor':'supervisor','stage':'replyReceived','threadId':'t','repo':'r','eventId':'e','text':'Hi'};
+    expect(()=>ThreadEvent.verified(event,authenticatedAuthor:Actor.owner,allowedThreads:{'t'},allowedRepos:{'r'}),throwsFormatException);
+    expect(()=>ThreadEvent.verified(event,authenticatedAuthor:Actor.supervisor,allowedThreads:{'other'},allowedRepos:{'r'}),throwsFormatException);
+    expect(ThreadEvent.verified(event,authenticatedAuthor:Actor.supervisor,allowedThreads:{'t'},allowedRepos:{'r'}).actor,Actor.supervisor);
+  });
+}

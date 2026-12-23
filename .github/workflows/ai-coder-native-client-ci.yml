@@ -1,0 +1,44 @@
+name: Native AI Coder client
+on:
+  pull_request:
+    paths:
+      - clients/aivexus_ai_coder/**
+      - .github/workflows/ai-coder-native-client-ci.yml
+permissions:
+  contents: read
+jobs:
+  client:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.47.5"
+          cache: false
+      - name: Materialize standalone project
+        shell: bash
+        run: |
+          flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
+          cp clients/aivexus_ai_coder/pubspec.yaml native/
+          cp -R clients/aivexus_ai_coder/lib/. native/lib/
+          rm -rf native/test
+          cp -R clients/aivexus_ai_coder/test native/test
+          cp -R clients/aivexus_ai_coder/installer native/installer
+          python clients/aivexus_ai_coder/tool/prepare_native.py native
+      - name: Analyze and test
+        working-directory: native
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Build Android APK
+        if: runner.os == 'Linux'
+        working-directory: native
+        run: flutter build apk --debug
+      - name: Build Windows bundle
+        if: runner.os == 'Windows'
+        working-directory: native
+        run: flutter build windows --release
