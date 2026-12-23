@@ -12,8 +12,8 @@ packages:
     dependency: transitive
     description:
       path: "packages/aivexus_original_diagnostics"
-      ref: "834fa6ee57e891e50b079173cca340580b9d2c65"
-      resolved-ref: "834fa6ee57e891e50b079173cca340580b9d2c65"
+      ref: "638ce3b75d81887f6ae671d0953496f2cc2598bc"
+      resolved-ref: "638ce3b75d81887f6ae671d0953496f2cc2598bc"
       url: "https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git"
     source: git
     version: "0.1.0-dev.7"
@@ -21,8 +21,8 @@ packages:
     dependency: transitive
     description:
       path: "packages/aivexus_original_updater"
-      ref: "834fa6ee57e891e50b079173cca340580b9d2c65"
-      resolved-ref: "834fa6ee57e891e50b079173cca340580b9d2c65"
+      ref: "638ce3b75d81887f6ae671d0953496f2cc2598bc"
+      resolved-ref: "638ce3b75d81887f6ae671d0953496f2cc2598bc"
       url: "https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git"
     source: git
     version: "0.1.0-dev.3"
