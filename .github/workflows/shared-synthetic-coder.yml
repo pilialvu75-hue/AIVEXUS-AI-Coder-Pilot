@@ -1,0 +1,66 @@
+name: Shared AI Coder offline skeleton
+on:
+  workflow_call:
+    inputs:
+      task:
+        required: true
+        type: string
+      mode:
+        default: risparmio
+        required: false
+        type: string
+permissions: {}
+jobs:
+  generate:
+    if: >-
+      github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' &&
+      github.repository_id == '1508533537' &&
+      github.event.repository.private == false &&
+      github.event.repository.owner.id == 277179741 &&
+      github.actor_id == '277179741' &&
+      github.event.sender.id == 277179741 &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.task == 'synthetic-addition' || inputs.task == 'synthetic-review-addition') &&
+      (inputs.mode == 'risparmio' || inputs.mode == 'potenza')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_reusable_core.py -v
+      - name: Produce fixed synthetic proposal (no credentials or model)
+        env:
+          SHARED_TASK: ${{ inputs.task }}
+          SHARED_MODE: ${{ inputs.mode }}
+        run: python3 -B tools/reusable_core.py generate "${RUNNER_TEMP}/shared-proposal.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shared-synthetic-proposal
+          path: ${{ runner.temp }}/shared-proposal.json
+          retention-days: 1
+          if-no-files-found: error
+  verify:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: shared-synthetic-proposal
+          path: ${{ runner.temp }}/shared-validated-input
+      - name: Independently revalidate artifact, base, unique patch and arithmetic
+        env:
+          SHARED_TASK: ${{ inputs.task }}
+          SHARED_MODE: ${{ inputs.mode }}
+        run: python3 -B tools/reusable_core.py verify "${RUNNER_TEMP}/shared-validated-input/shared-proposal.json"
