@@ -88,4 +88,84 @@ class TestPilot(unittest.TestCase):
             with self.assertRaises(providers.ProviderRefused):
                 pilot.generate(EVENT,BASE,{"OPENROUTER_API_KEY":"dummy"})
             self.assertEqual(call.call_count,1)
+    def test_potenza_exact_owner_only(self):
+        e=copy.deepcopy(EVENT)
+        e["comment"]["body"]="/ai-potenza correggi la somma in demo/calculator.py"
+        self.assertIn("somma",pilot.authorize(e))
+        with patch("providers.route", return_value=json.dumps(GOOD)) as call:
+            self.assertEqual(pilot.generate(e,BASE,{}),{**GOOD,"base":BASE})
+            self.assertEqual(call.call_args.args[2],providers.RoutingMode.POTENZA)
+        e["comment"]["user"]["id"]=1
+        with self.assertRaises(ValueError): pilot.authorize(e)
+
+    def test_pilot_default_mode(self):
+        with patch("providers.route", return_value=json.dumps(GOOD)) as call:
+            self.assertEqual(pilot.generate(EVENT,BASE,{}),{**GOOD,"base":BASE})
+            self.assertEqual(call.call_args.args[2],providers.RoutingMode.RISPARMIO)
+
+    def test_planned_mode_order_and_unavailable_adapter(self):
+        env={"OPENROUTER_API_KEY":"a","NVIDIA_API_KEY":"b","NVIDIA_FREE_VERIFIED":"true","GEMINI_API_KEY":"c","GEMINI_FREE_VERIFIED":"true",
+             "COPILOT_GITHUB_TOKEN":"d","COPILOT_INCLUDED_CREDITS_VERIFIED":"true","COPILOT_HARD_STOP_VERIFIED":"true","COPILOT_PROPOSAL_VERIFIED":"true"}
+        messages=[{"content":"s"},{"content":"u"}]
+        free=[("gemini",True),("nvidia-nemotron",True),("openrouter-nemotron",True),("openrouter-particle",True),("openrouter-flint",True)]
+        self.assertEqual(providers.planned_routes(env,messages), free+[("copilot",False)])
+        self.assertEqual(providers.planned_routes(env,messages,"potenza"),[("copilot",False)]+free)
+        adapter=MagicMock()
+        self.assertEqual(providers.planned_routes(env,messages,copilot_client=adapter), free+[("copilot",True)])
+        self.assertEqual(providers.planned_routes(env,messages,"potenza",copilot_client=adapter),[("copilot",True)]+free)
+        adapter.assert_not_called()
+
+    def test_mode_validation_before_network(self):
+        with patch("providers.reply") as send:
+            with self.assertRaises(ValueError): providers.route({"OPENROUTER_API_KEY":"a"},[],"unknown")
+            send.assert_not_called()
+
+    def test_copilot_all_gates_and_adapter_required(self):
+        verified={"COPILOT_GITHUB_TOKEN":"dummy","COPILOT_INCLUDED_CREDITS_VERIFIED":"true","COPILOT_HARD_STOP_VERIFIED":"true","COPILOT_PROPOSAL_VERIFIED":"true"}
+        adapter=MagicMock(return_value="proposal")
+        for missing in verified:
+            env={**verified, missing:""}
+            with self.assertRaises(providers.ProviderUnavailable):
+                providers.route(env,[],"potenza",copilot_client=adapter)
+        adapter.assert_not_called()
+        with self.assertRaises(providers.ProviderUnavailable):
+            providers.route(verified,[],"potenza")
+        with patch("providers.reply") as send:
+            self.assertEqual(providers.route(verified,[],"potenza",copilot_client=adapter),"proposal")
+            send.assert_not_called()
+
+    def test_risparmio_never_spends_when_free_succeeds(self):
+        env={"OPENROUTER_API_KEY":"a","COPILOT_GITHUB_TOKEN":"dummy","COPILOT_INCLUDED_CREDITS_VERIFIED":"true",
+             "COPILOT_HARD_STOP_VERIFIED":"true","COPILOT_PROPOSAL_VERIFIED":"true"}
+        adapter=MagicMock(return_value="copilot")
+        result={"choices":[{"finish_reason":"stop","message":{"content":"free"}}]}
+        with patch("providers.reply",return_value=result):
+            self.assertEqual(providers.route(env,[],copilot_client=adapter),"free")
+        adapter.assert_not_called()
+        with patch("providers.reply",side_effect=providers.ProviderUnavailable()):
+            self.assertEqual(providers.route(env,[],copilot_client=adapter),"copilot")
+        adapter.assert_called_once_with([])
+
+    def test_potenza_falls_back_only_for_provider_unavailability(self):
+        env={"OPENROUTER_API_KEY":"a","COPILOT_GITHUB_TOKEN":"dummy","COPILOT_INCLUDED_CREDITS_VERIFIED":"true",
+             "COPILOT_HARD_STOP_VERIFIED":"true","COPILOT_PROPOSAL_VERIFIED":"true"}
+        result={"choices":[{"finish_reason":"stop","message":{"content":"free"}}]}
+        with patch("providers.reply",return_value=result) as send:
+            self.assertEqual(providers.route(env,[],"potenza",copilot_client=MagicMock(side_effect=providers.ProviderUnavailable())),"free")
+            send.assert_called_once()
+        with patch("providers.reply") as send:
+            with self.assertRaises(providers.ProviderRefused):
+                providers.route(env,[],"potenza",copilot_client=MagicMock(side_effect=providers.ProviderRefused()))
+            with self.assertRaises(RuntimeError):
+                providers.route(env,[],"potenza",copilot_client=MagicMock(side_effect=RuntimeError()))
+            with self.assertRaises(providers.ProviderRefused):
+                providers.route(env,[],"potenza",copilot_client=MagicMock(return_value=None))
+            send.assert_not_called()
+
+    def test_potenza_without_copilot_uses_verified_free_order(self):
+        result={"choices":[{"finish_reason":"stop","message":{"content":"free"}}]}
+        with patch("providers.reply",return_value=result) as send:
+            self.assertEqual(providers.route({"OPENROUTER_API_KEY":"a"},[],"potenza"),"free")
+            self.assertEqual(send.call_args.args[1]["model"],providers.MAIN_MODEL)
+
 if __name__=="__main__": unittest.main()

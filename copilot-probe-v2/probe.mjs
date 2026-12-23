@@ -2,21 +2,45 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { writeSync } from 'node:fs';
 
 // A synthetic, owner-approved entitlement check only. No repo content or tools.
-// The caller must enforce the zero additional-usage budget before setting flag.
+// Confirm included credits and an independently verified hard spend cap first.
 export const prompt = 'What is two plus two? Return only the digit 4, no explanation.';
-export async function probe(env, createClient) {
+// SDK 2.0.16 declares stop(): Promise<Error[]> and forceStop(): Promise<void>.
+// Bound both cleanup calls: stop() can resolve with errors rather than reject.
+async function within(operation, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('deadline exceeded')), ms);
+      }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function probe(env, createClient, {
+  makeTemp = () => mkdtemp(join(tmpdir(), 'aivexus-copilot-')),
+  removeTemp = cwd => rm(cwd, { force: true, recursive: true }),
+  cleanupTimeoutMs = 10000,
+} = {}) {
   const token = env.COPILOT_GITHUB_TOKEN;
-  if (env.COPILOT_INCLUDED_CREDITS_VERIFIED !== 'true' || !token) {
+  if (env.COPILOT_INCLUDED_CREDITS_VERIFIED !== 'true' ||
+      env.COPILOT_HARD_STOP_VERIFIED !== 'true' || !token) {
     return { status: 'SKIPPED_UNVERIFIED' };
   }
-  const cwd = await mkdtemp(join(tmpdir(), 'aivexus-copilot-'));
-  let client;
+  if (!Number.isInteger(cleanupTimeoutMs) || cleanupTimeoutMs < 1 ||
+      cleanupTimeoutMs > 10000) throw new Error('invalid cleanup deadline');
+  const cwd = await makeTemp();
+  let client, session;
+  let status = 'FAIL_RUNTIME';
+  let cleanupFailed = false;
   try {
     client = await createClient({ token, cwd });
     await client.start();
-    const session = await client.createSession({
+    session = await client.createSession({
       model: 'auto',
       workingDirectory: cwd,
       tools: { availableTools: [], definitions: [] },
@@ -24,16 +48,33 @@ export async function probe(env, createClient) {
       state: { enableCrossSessionStore: false, memory: { enabled: false } },
       github: { telemetryEnabled: false },
     });
-    try {
-      const result = await session.sendAndWait({ prompt }, 90000);
-      return { status: result?.data?.content?.trim() === '4' ? 'PASS' : 'FAIL_FORMAT' };
-    } finally { await session.disconnect(); }
+    const result = await session.sendAndWait({ prompt }, 90000);
+    status = result?.data?.content?.trim() === '4' ? 'PASS' : 'FAIL_FORMAT';
   } catch {
     // Never log provider errors, auth headers, secrets, or model output.
-    return { status: 'FAIL_RUNTIME' };
+    status = 'FAIL_RUNTIME';
   } finally {
-    try { if (client) await client.stop(); } finally { await rm(cwd, { force: true, recursive: true }); }
+    if (session) {
+      try { await within(() => session.disconnect(), cleanupTimeoutMs); }
+      catch { cleanupFailed = true; }
+    }
+    if (client) {
+      // Even if disconnect() failed, separately try to stop the client.
+      let stopped = false;
+      try {
+        const errors = await within(() => client.stop(), cleanupTimeoutMs);
+        stopped = Array.isArray(errors) && errors.length === 0;
+      } catch { /* fall through to forceStop */ }
+      if (!stopped) {
+        cleanupFailed = true;
+        try { await within(() => client.forceStop(), cleanupTimeoutMs); }
+        catch { /* FAIL_CLEANUP even if forced termination also fails. */ }
+      }
+    }
+    try { await within(() => removeTemp(cwd), cleanupTimeoutMs); }
+    catch { cleanupFailed = true; }
   }
+  return { status: cleanupFailed ? 'FAIL_CLEANUP' : status };
 }
 
 async function makeClient({token,cwd}) {
@@ -51,7 +92,10 @@ async function makeClient({token,cwd}) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     const result = await probe(process.env, makeClient);
-    console.log('COPILOT_PROBE', result.status);
+    // Synchronous sanitized output before a forced process exit on cleanup
+    // failure: a failed SDK shutdown must not keep the job falsely alive.
+    writeSync(1, 'COPILOT_PROBE ' + result.status + '\n');
+    if (result.status === 'FAIL_CLEANUP') process.exit(1);
     process.exitCode = result.status === 'PASS' ? 0 : 1;
   } catch {
     console.log('COPILOT_PROBE FAIL_RUNTIME');

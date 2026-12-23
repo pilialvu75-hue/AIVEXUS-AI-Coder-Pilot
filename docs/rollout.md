@@ -4,11 +4,10 @@ The owner requests a common coder for all AIVEXUS projects, reachable from GitHu
 
 ## Routing and cost
 
-1. GitHub Copilot using the owner's included credits only, with an independently verified zero additional-usage budget and dedicated fine-grained Copilot Requests permission.
-2. Gemini free only on an entitlement-verified project.
-3. Verified free NVIDIA Nemotron; other NVIDIA models only after independent tests.
-4. OpenRouter zero-price Nemotron, Particle-1, Flint; privacy route constraints must match the data being sent. No automatic purchase or paid model fallback.
-5. Save a resumable checkpoint when no authorized provider is available. Do not retry refusals or permission denials through another provider.
+- **Risparmio (default)**: entitlement-verified Gemini free, independently verified free NVIDIA Kimi/Nemotron, OpenRouter zero-price Nemotron, Particle-1 and Flint; eligible Copilot is the last fallback.
+- **Potenza**: eligible Copilot first, then the same free-provider order.
+- Copilot is ineligible until included credits and an independently verified hard spending stop are available, a dedicated fine-grained Copilot Requests token is configured, and the narrowly scoped proposal adapter itself is separately verified. A successful synthetic SDK probe is not proposal verification. No automatic purchase, increase to the owner-approved spending cap, or paid model substitution.
+- Save a resumable checkpoint when no authorized provider is available. Do not retry a refusal or permission denial through another provider. A provider with missing gates is reported skipped, not invoked.
 
 ## Per-repository commissioning
 
@@ -21,4 +20,4 @@ The owner requests a common coder for all AIVEXUS projects, reachable from GitHu
 
 ## Chat UI integration contract
 
-Reuse AIVEXUS Web Cantiere and eventually its native AI Orchestrator counterpart. The authenticated owner selects a repository and enters an Italian request (optional dictation). Show persistent job status, selected provider, unavailability/fallback reason, tests, draft PR and CodeRabbit results. Keep a job ID and checkpoint; retry only legitimate transient failures. The browser never receives repository/provider tokens or model-generated executable commands. Server-side owner checks and task-specific permissions are mandatory; tester access is unchanged. The UI initially observes the pilot and must not imply arbitrary tasks are already supported.
+Reuse AIVEXUS Web Cantiere and eventually its native AI Orchestrator counterpart. The authenticated owner selects a repository, chooses Risparmio or Potenza, and enters an Italian request (optional dictation). Show persistent job status, selected provider, unavailability/fallback reason, tests, draft PR and CodeRabbit results. Keep a job ID and checkpoint; retry only legitimate transient failures. The browser never receives repository/provider tokens or model-generated executable commands. Server-side owner checks and task-specific permissions are mandatory; tester access is unchanged. The UI initially observes the pilot and must not imply arbitrary tasks are already supported.

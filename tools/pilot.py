@@ -14,6 +14,10 @@ MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 MAX_RESPONSE = 128000
 ROOT = Path(__file__).resolve().parents[1]
+PILOT_COMMANDS = {
+    "/ai correggi la somma in demo/calculator.py": providers.RoutingMode.RISPARMIO,
+    "/ai-potenza correggi la somma in demo/calculator.py": providers.RoutingMode.POTENZA,
+}
 
 def unique_object(items):
     result = {}
@@ -32,7 +36,7 @@ def authorize(event):
         raise ValueError("unauthorized event")
     body = comment["body"]
     # One exact, harmless pilot command. No arbitrary issue contents to API.
-    if body.strip() != "/ai correggi la somma in demo/calculator.py":
+    if body.strip() not in PILOT_COMMANDS:
         raise ValueError("unapproved pilot command")
     return "Correggi add affinché restituisca la somma di a e b."
 
@@ -77,7 +81,9 @@ def generate(event, base, env):
     if not re.fullmatch(r"[a-f0-9]{40}", base):
         raise ValueError("invalid base")
     source = validate_source((ROOT / TARGET).read_text(encoding="utf-8"))
-    raw = providers.route(env, request_payload(command, source)["messages"])
+    mode = PILOT_COMMANDS[event["comment"]["body"].strip()]
+    print("PILOT_ROUTING_MODE", mode.value)
+    raw = providers.route(env, request_payload(command, source)["messages"], mode)
     proposal = validate_model(raw)
     if proposal["content"] == source:
         raise ValueError("no correction")
