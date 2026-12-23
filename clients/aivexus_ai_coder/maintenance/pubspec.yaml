@@ -1,0 +1,23 @@
+name: aivexus_ai_coder_maintenance
+description: Isolated first-party AI Coder maintenance integration candidate.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  aivexus_original_updater:
+    git:
+      url: https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git
+      ref: 5f0b3093c15177dff850a914fcfe52ac7e2fc70a
+      path: packages/aivexus_original_updater
+  aivexus_original_diagnostics:
+    git:
+      url: https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git
+      ref: c49f5b0cbbec7f235803d48b338d3ce8eaf2adf1
+      path: packages/aivexus_original_diagnostics
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  path_provider_platform_interface: ^2.1.2

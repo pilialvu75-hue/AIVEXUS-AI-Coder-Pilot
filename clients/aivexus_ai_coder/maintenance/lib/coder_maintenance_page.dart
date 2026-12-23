@@ -1,0 +1,76 @@
+import 'package:flutter/material.dart';
+import 'coder_local_diagnostics.dart';
+
+/// Future isolated route for the native AI Coder shell. The user can read
+/// the actual local diagnostic projection. A release channel has not yet
+/// been authorized, so this page never pretends that an update was checked.
+class CoderMaintenancePage extends StatefulWidget {
+  const CoderMaintenancePage({super.key, required this.diagnostics});
+  final CoderLocalDiagnostics diagnostics;
+
+  @override
+  State<CoderMaintenancePage> createState() => _CoderMaintenancePageState();
+}
+
+class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
+  String? _preview;
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _read() async {
+    if (_busy) return;
+    setState(() { _busy = true; _failed = false; });
+    try {
+      final result = await widget.diagnostics.localPreview();
+      if (mounted) setState(() => _preview = result);
+    } catch (_) {
+      if (mounted) setState(() { _failed = true; _preview = null; });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _clear() async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Azzera diagnostica locale?'),
+        content: const Text('Cancella soltanto il registro tecnico di questa app.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cancella')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _busy) return;
+    setState(() { _busy = true; _failed = false; });
+    try {
+      await widget.diagnostics.clear(confirmed: true);
+      if (mounted) setState(() => _preview = null);
+    } catch (_) {
+      if (mounted) setState(() { _failed = true; _preview = null; });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Aggiorna e diagnostica')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('Aggiorna', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('Canale beta non ancora abilitato. Nessuna verifica online effettuata.'),
+      const SizedBox(height: 16),
+      const FilledButton(onPressed: null, child: Text('Controlla aggiornamenti')),
+      const Divider(),
+      const Text('Diagnostica locale', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('Solo eventi tecnici filtrati. Nessun invio al repository pubblico.'),
+      OutlinedButton(onPressed: _busy ? null : _read, child: const Text('Mostra registro locale')),
+      OutlinedButton(onPressed: _busy ? null : _clear, child: const Text('Azzera registro locale')),
+      if (_busy) const LinearProgressIndicator(),
+      if (_failed) const Text('Registro non disponibile. Riprova.'),
+      if (_preview != null) SelectableText(_preview!),
+    ]),
+  );
+}
