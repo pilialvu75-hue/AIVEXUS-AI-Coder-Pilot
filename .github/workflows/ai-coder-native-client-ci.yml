@@ -65,6 +65,9 @@ jobs:
           Copy-Item clients/aivexus_ai_coder/installer native/installer -Recurse
           python clients/aivexus_ai_coder/tool/prepare_native.py native
           if ($LASTEXITCODE -ne 0) { throw 'Native metadata preparation failed' }
+      - name: Enable Windows Git long paths for pinned Library dependency
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - name: Resolve dependencies
         working-directory: native
         shell: pwsh
