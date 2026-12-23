@@ -1,6 +1,6 @@
 # AIVEXUS AI Coder — native client prototype
 
-Independent Flutter application for Android and Windows, with desktop navigation rail and mobile navigation bar. It shares the intended conversation/jobs service with the AIVEXUS Web client, not the existing demo engine. Source only, no release, no signed APK or installer. Local drafts are stored in platform-protected secure storage; no credentials or private repo data are committed or sent anywhere. Up to ten drafts, with explicit deletion, no silent eviction.
+Independent Flutter application for Android and Windows, with desktop navigation rail and mobile navigation bar. It shares the intended conversation/jobs service with the AIVEXUS Web client, not the existing demo engine. No public release or signed APK/installer. Local drafts are stored in platform-protected secure storage; no credentials or private repo data are committed or sent anywhere. Up to ten drafts, with explicit deletion, no silent eviction.
 
 The interface displays three separate participant roles: owner, supervisor (Dudù), executor. The actual owner authentication, identity/account binding, shared transcript, job dispatch, and authentic two-way Dudù transport are **not implemented**. Live submit and bridge are disabled. The official ChatGPT link is only an explicit browser fallback, and does not transmit a prompt. The pilot public links and exact commands are historical references only, not a live feed. Never submit private information in the public pilot.
 
@@ -10,7 +10,7 @@ Build from a fresh directory using pinned Flutter 3.47.5:
 - flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
 - Overlay this directory's pubspec, lib and test into native; flutter pub get; flutter analyze; flutter test.
 - Android CI: flutter build apk --debug. Windows CI: flutter build windows --release.
-- Windows release packaging future step: per-user x64 Inno installer tested on a clean Windows runner and signed before release; preserve protected draft storage and update channel. Android release APK must be signed with approved stable key.
-- Review/commit dependency lock before release. CI does not publish binaries or invoke provider secrets.
-
-The proposed unsigned Inno Setup recipe is included at installer/setup.iss. Compilation and real installation are still unverified; do not distribute it as a tested installer.
+- Native metadata/branding generated deterministically by tool/prepare_native.py; run after copying installer/ and lib/.
+- PR CI compiles a per-user x64 Inno Setup and exercises clean install, native window launch, reinstall, launch, uninstall in an isolated Windows runner. The compiler download is pinned and its signature verified. The app itself remains unsigned; signature checks are not bypassed.
+- CI stages an explicitly unsigned QA-only EXE and SHA256 receipt as short-lived workflow artifacts only after a committed dependency lock is enforced and smoke tests pass. No GitHub Release, deployment, updater entry or provider calls; not a distributable beta. No personal data is used. Physical ASUS testing, trusted signing and release channel remain separate gates. The uninstall recipe does not remove secure draft storage.
+- Android build remains a debug APK; release requires approved stable signing key.

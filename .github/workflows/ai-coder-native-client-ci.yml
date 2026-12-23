@@ -56,6 +56,7 @@ jobs:
           flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
           if ($LASTEXITCODE -ne 0) { throw 'Flutter project creation failed' }
           Copy-Item clients/aivexus_ai_coder/pubspec.yaml native/
+          if (Test-Path clients/aivexus_ai_coder/pubspec.lock) { Copy-Item clients/aivexus_ai_coder/pubspec.lock native/ }
           Copy-Item clients/aivexus_ai_coder/analysis_options.yaml native/
           Copy-Item clients/aivexus_ai_coder/lib/* native/lib/ -Recurse -Force
           if (Test-Path native/test) { Remove-Item native/test -Recurse }
@@ -65,7 +66,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native metadata preparation failed' }
       - name: Resolve dependencies
         working-directory: native
-        run: flutter pub get
+        shell: pwsh
+        run: |
+          if (Test-Path ../clients/aivexus_ai_coder/pubspec.lock) {
+            flutter pub get --enforce-lockfile
+            if ($LASTEXITCODE -ne 0) { throw 'Locked dependency resolution failed' }
+            if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash -ne (Get-FileHash ../clients/aivexus_ai_coder/pubspec.lock -Algorithm SHA256).Hash) { throw 'Dependency lock changed' }
+          } else {
+            flutter pub get
+            if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed' }
+            # Bootstrap the exact generated public package lock for commit/review.
+            if ($env:RUNNER_OS -eq 'Linux') {
+              Write-Output 'AIVEXUS-LOCK-BEGIN'
+              Get-Content pubspec.lock
+              Write-Output 'AIVEXUS-LOCK-END'
+            }
+          }
       - name: Format and parse source
         working-directory: native
         run: dart format lib test
@@ -83,3 +99,44 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: native
         run: flutter build windows --release
+      - name: Compile isolated unsigned Windows Setup
+        if: runner.os == 'Windows'
+        working-directory: native
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tool = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $tool
+          if ((Get-FileHash $tool -Algorithm SHA256).Hash -ine '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno Setup compiler digest mismatch' }
+          if ((Get-AuthenticodeSignature $tool).Status -ne 'Valid') { throw 'Inno Setup compiler signature not trusted' }
+          $dir = Join-Path $env:RUNNER_TEMP 'aivexus-inno'
+          $process = Start-Process $tool -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $dir + '"')) -PassThru -Wait
+          if ($process.ExitCode) { throw "Inno Setup compiler installation failed: $($process.ExitCode)" }
+          & (Join-Path $dir 'ISCC.exe') installer/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Setup compilation failed' }
+      - name: Clean install, native launch, reinstall, uninstall
+        if: runner.os == 'Windows'
+        working-directory: native
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          ./installer/smoke.ps1 -SetupPath installer/output/AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe
+      - name: Stage unsigned QA artifact only with committed lock
+        if: runner.os == 'Windows' && hashFiles('clients/aivexus_ai_coder/pubspec.lock') != ''
+        working-directory: native
+        shell: pwsh
+        run: |
+          $exe = 'installer/output/AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe'
+          $signature = (Get-AuthenticodeSignature $exe).Status
+          if ($signature -ne 'NotSigned') { throw "Unexpected signature status: $signature" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe" | Set-Content installer/output/SHA256SUMS.txt -Encoding utf8
+          "UNSIGNED CI QA ARTIFACT - NOT A RELEASE; commit $env:GITHUB_SHA; successful setup, launch, reinstall and uninstall on an isolated GitHub Windows runner." | Set-Content installer/output/QA-ONLY.txt -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows' && hashFiles('clients/aivexus_ai_coder/pubspec.lock') != ''
+        with:
+          name: AIVEXUS-AI-Coder-Windows-0.1.0-UNSIGNED-QA-ONLY
+          path: native/installer/output/*
+          if-no-files-found: error
+          retention-days: 7
