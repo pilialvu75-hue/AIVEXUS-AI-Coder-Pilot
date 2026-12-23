@@ -1,0 +1,36 @@
+name: Shared pilot manual offline demo
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Fixed synthetic fixture only
+        type: choice
+        required: true
+        options:
+          - synthetic-addition
+          - synthetic-review-addition
+      mode:
+        description: Mode contract only (no model will be called)
+        type: choice
+        required: true
+        default: risparmio
+        options:
+          - risparmio
+          - potenza
+permissions: {}
+jobs:
+  call-skeleton:
+    if: >-
+      github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' &&
+      github.repository_id == '1508533537' &&
+      github.event.repository.private == false &&
+      github.event.repository.owner.id == 277179741 &&
+      github.actor_id == '277179741' &&
+      github.event.sender.id == 277179741 &&
+      github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/shared-synthetic-coder.yml
+    with:
+      task: ${{ inputs.task }}
+      mode: ${{ inputs.mode }}

@@ -1,0 +1,70 @@
+name: Shared AI Coder offline verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shared-synthetic-coder.yml'
+      - '.github/workflows/shared-pilot-dispatch.yml'
+      - '.github/workflows/shared-core-verify.yml'
+      - 'tools/reusable_core.py'
+      - 'tools/test_reusable_core.py'
+      - 'docs/shared-coder-core.md'
+permissions:
+  contents: read
+jobs:
+  unit-and-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_reusable_core.py -v
+      - name: Exercise actual workspace reads and synthetic CLI entrypoints
+        run: |
+          python3 -B - <<'PY'
+          import json, os, subprocess, sys, tempfile
+          from pathlib import Path
+          from tools import reusable_core as core
+
+          expected = "def add(a, b):\n    return a - b\n"
+          assert core.read_source(Path.cwd(), core.TARGET) == expected
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          task, mode = "synthetic-addition", "risparmio"
+          event = {"repository": {"full_name": core.REPO, "id": core.REPO_ID,
+                                  "private": False, "owner": {"id": core.OWNER}},
+                   "sender": {"id": core.OWNER}, "inputs": {"task": task, "mode": mode}}
+          # Isolated child environment: simulated owner dispatch only for offline CLI test.
+          with tempfile.TemporaryDirectory() as root:
+              temp = Path(root)
+              ev, result = temp / "event.json", temp / "artifact.json"
+              ev.write_text(json.dumps(event), encoding="utf-8")
+              child = {"PATH": os.environ["PATH"], "GITHUB_EVENT_PATH": str(ev),
+                       "GITHUB_REPOSITORY": core.REPO, "GITHUB_REPOSITORY_ID": str(core.REPO_ID),
+                       "GITHUB_ACTOR_ID": str(core.OWNER), "GITHUB_REF": "refs/heads/main",
+                       "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_SHA": commit,
+                       "SHARED_TASK": task, "SHARED_MODE": mode}
+              argv = [sys.executable, "-B", "tools/reusable_core.py"]
+              subprocess.run(argv + ["generate", str(result)], env=child, check=True)
+              subprocess.run(argv + ["verify", str(result)], env=child, check=True)
+              event["sender"]["id"] = 1
+              ev.write_text(json.dumps(event), encoding="utf-8")
+              assert subprocess.run(argv + ["verify", str(result)], env=child).returncode != 0
+              real = temp / "real"; real.mkdir()
+              (real / "calculator.py").write_text(expected, encoding="utf-8")
+              (temp / "demo").symlink_to(real, target_is_directory=True)
+              try:
+                  core.read_source(temp, core.TARGET)
+              except core.Rejected:
+                  pass
+              else:
+                  raise AssertionError("directory symlink accepted")
+              (temp / "demo").unlink(); (temp / "demo").mkdir()
+              (temp / "demo" / "calculator.py").symlink_to(real / "calculator.py")
+              try:
+                  core.read_source(temp, core.TARGET)
+              except core.Rejected:
+                  pass
+              else:
+                  raise AssertionError("file symlink accepted")
+          PY
