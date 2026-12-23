@@ -9,31 +9,64 @@ permissions:
 jobs:
   client:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        if: runner.os == 'Linux'
         with:
           flutter-version: "3.47.5"
           cache: false
-      - name: Materialize standalone project
-        shell: bash
+      # The pinned action invokes unzip, absent from this Windows runner.
+      # Use the same official release catalog with cryptographic archive verification.
+      - name: Install official Flutter SDK on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://storage.googleapis.com/flutter_infra_release/releases'
+          $releaseArchive = 'stable/windows/flutter_windows_3.47.5-stable.zip'
+          # Verified against the official releases_windows.json catalog.
+          $expectedSha = '0ccd71931f49c2fbe394b1eeb6d79af3d624058a043ea0d03d34160581624fb8'
+          $archive = Join-Path $env:RUNNER_TEMP 'flutter-windows-3.47.5.zip'
+          curl.exe --fail --location --retry 3 "$base/$releaseArchive" --output "$archive"
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter download failed' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expectedSha) { throw 'Flutter archive checksum mismatch' }
+          $sdk = Join-Path $env:RUNNER_TEMP 'aivexus-flutter'
+          if (Test-Path $sdk) { throw 'SDK staging directory already exists' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $sdk
+          Remove-Item -LiteralPath $archive
+          $bin = Join-Path $sdk 'flutter/bin'
+          if (!(Test-Path (Join-Path $bin 'flutter.bat'))) { throw 'Flutter executable missing' }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Verify Flutter and materialize standalone project
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = flutter --version --machine | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $version.frameworkVersion -ne '3.47.5' -or $version.frameworkRevision -ne '6a19cca56475dbfba1478ee68d7bd0c2ef891da1') { throw 'Unexpected Flutter version' }
           flutter create --platforms android,windows --org dev.aivexus --project-name aivexus_ai_coder --no-pub --empty native
-          cp clients/aivexus_ai_coder/pubspec.yaml native/
-          cp -R clients/aivexus_ai_coder/lib/. native/lib/
-          rm -rf native/test
-          cp -R clients/aivexus_ai_coder/test native/test
-          cp -R clients/aivexus_ai_coder/installer native/installer
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter project creation failed' }
+          Copy-Item clients/aivexus_ai_coder/pubspec.yaml native/
+          Copy-Item clients/aivexus_ai_coder/analysis_options.yaml native/
+          Copy-Item clients/aivexus_ai_coder/lib/* native/lib/ -Recurse -Force
+          if (Test-Path native/test) { Remove-Item native/test -Recurse }
+          Copy-Item clients/aivexus_ai_coder/test native/test -Recurse
+          Copy-Item clients/aivexus_ai_coder/installer native/installer -Recurse
           python clients/aivexus_ai_coder/tool/prepare_native.py native
-      - name: Analyze and test
+          if ($LASTEXITCODE -ne 0) { throw 'Native metadata preparation failed' }
+      - name: Resolve dependencies
         working-directory: native
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+        run: flutter pub get
+      - name: Analyze
+        working-directory: native
+        run: flutter analyze
+      - name: Unit and widget tests
+        working-directory: native
+        run: flutter test
       - name: Build Android APK
         if: runner.os == 'Linux'
         working-directory: native
