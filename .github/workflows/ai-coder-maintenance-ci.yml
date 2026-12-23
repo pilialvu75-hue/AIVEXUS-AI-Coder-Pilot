@@ -1,0 +1,27 @@
+name: Verify AI Coder Starter Pack maintenance
+on:
+  pull_request:
+    paths:
+      - 'clients/aivexus_ai_coder/maintenance/**'
+      - '.github/workflows/ai-coder-maintenance-ci.yml'
+permissions:
+  contents: read
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: clients/aivexus_ai_coder/maintenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.47.5"
+          cache: false
+      - run: flutter pub get
+      - run: dart format lib test
+      - run: flutter analyze
+      - run: flutter test
