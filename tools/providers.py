@@ -6,6 +6,12 @@ from enum import Enum
 
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 NVIDIA = "https://integrate.api.nvidia.com/v1/chat/completions"
+GROQ = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODELS = (
+    ("groq-gpt-oss-120b", "openai/gpt-oss-120b", "GROQ_GPT_OSS_120B_VERIFIED"),
+    ("groq-qwen-27b", "qwen/qwen3.8-27b", "GROQ_QWEN_27B_VERIFIED"),
+    ("groq-gpt-oss-20b", "openai/gpt-oss-20b", "GROQ_GPT_OSS_20B_VERIFIED"),
+)
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent"
 MAIN_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 FLINT_MODEL = "recursive/flint-v1.1:free"
@@ -47,13 +53,40 @@ def free_payload(model, messages):
             "temperature": 0.1, "provider": {"allow_fallbacks": False,
             "data_collection": "deny", "max_price": {"prompt": 0, "completion": 0, "request": 0}}}
 
+def groq_messages():
+    # Deliberately fixed public arithmetic fixture; no repository/issue/log data.
+    return [
+        {"role": "system", "content": "Fix one synthetic Python function. Return only JSON containing exactly path and content, no tool calls. The path must be demo/calculator.py."},
+        {"role": "user", "content": json.dumps({"request": "Correggi add affinché restituisca la somma di a e b.", "file": "demo/calculator.py", "source": "def add(a, b):\n    return a - b\n"}, ensure_ascii=False)},
+    ]
+
+def groq_payload(model, messages):
+    if model not in {entry[1] for entry in GROQ_MODELS} or messages != groq_messages():
+        raise ProviderRefused("unapproved Groq synthetic request")
+    # Public fixed input, far below the Free Plan's documented 8K TPM.
+    # No tools or paid service tiers. Bound all generated completion tokens.
+    return {"model": model, "messages": messages, "max_completion_tokens": 1024,
+            "reasoning_effort": "none" if model == "qwen/qwen3.8-27b" else "low",
+            "response_format": {"type": "json_object"}, "tool_choice": "none",
+            "temperature": 0.1}
+
+def groq_candidates(env, messages):
+    key = env.get("GROQ_API_KEY")
+    if not key or env.get("GROQ_FREE_VERIFIED") != "true" or messages != groq_messages():
+        return
+    for name, model, gate in GROQ_MODELS:
+        if env.get(gate) == "true":
+            yield (name, GROQ, groq_payload(model, messages), {"Authorization": "Bearer " + key})
+
 def reply(endpoint, payload, headers):
-    if endpoint not in (OPENROUTER,NVIDIA,GEMINI):
+    if endpoint not in (OPENROUTER,NVIDIA,GEMINI,GROQ):
         raise ProviderRefused("unapproved endpoint")
+    if endpoint == GROQ and payload != groq_payload(payload.get("model"), payload.get("messages")):
+        raise ProviderRefused("unapproved Groq request fields")
     req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(),
         headers={"Content-Type":"application/json",**headers})
     try:
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=100) as response:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=20 if endpoint == GROQ else 100) as response:
             raw=response.read(MAX_RESPONSE+1)
     except urllib.error.HTTPError as error:
         # Never pass provider body or request headers to logs or another
@@ -80,6 +113,20 @@ def text_reply(data, route):
         raise ProviderRefused("nonterminal/refused response")
     return choice["message"]["content"]
 
+def groq_reply(data, model):
+    if not isinstance(data, dict) or data.get("model") != model:
+        raise ProviderRefused("unexpected Groq model")
+    try:
+        message = data["choices"][0]["message"]
+        if message.get("tool_calls") or message.get("function_call"):
+            raise ProviderRefused("unexpected tool call")
+        result = text_reply(data, "groq")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise ProviderRefused("invalid Groq response") from None
+    if not isinstance(result, str) or not result or len(result.encode("utf-8")) > 10000:
+        raise ProviderRefused("invalid Groq response text")
+    return result
+
 def candidates(env,messages):
     # Gemini/NVIDIA require explicit confirmation of free-only project/endpoint
     # before putting their key into this isolated pilot.
@@ -103,6 +150,8 @@ def candidates(env,messages):
     if key:
         yield ("openrouter-particle",OPENROUTER,free_payload(PARTICLE_MODEL,messages),{"Authorization":"Bearer "+key})
         yield ("openrouter-flint",OPENROUTER,free_payload(FLINT_MODEL,messages),{"Authorization":"Bearer "+key})
+
+    yield from groq_candidates(env, messages)
 
 def planned_routes(env, messages, mode=None, *, copilot_client=None):
     """Report preference, distinguishing eligible routes from a gated Copilot."""
@@ -133,7 +182,11 @@ def route(env, messages, mode=None, *, copilot_client=None):
                     raise ProviderRefused("invalid Copilot proposal")
             else:
                 url, payload, headers = free[name]
-                result = text_reply(reply(url, payload, headers), name)
+                data = reply(url, payload, headers)
+                if url == GROQ:
+                    result = groq_reply(data, payload["model"])
+                else:
+                    result = text_reply(data, name)
         except ProviderUnavailable:
             print("PROVIDER_UNAVAILABLE", name)
             continue
