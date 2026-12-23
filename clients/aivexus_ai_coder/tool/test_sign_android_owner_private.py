@@ -58,12 +58,18 @@ class PrivateSignerGuards(unittest.TestCase):
 
     def test_require_exact_single_verified_signer_and_schemes(self):
         signer.verify_signed_signer(0, VERIFY, CERT)
+        modern = VERIFY.replace('Signer #1 certificate', 'V3.0 Signer: certificate')
+        signer.verify_signed_signer(0, modern, CERT)
         for code, output, fingerprint in (
             (1, VERIFY, CERT), (0, VERIFY, OTHER),
             (0, VERIFY.replace("Number of signers: 1", "Number of signers: 2"), CERT),
             (0, VERIFY + f"Signer #2 certificate SHA-256 digest: {OTHER}\n", CERT),
             (0, VERIFY.replace("APK Signature Scheme v2): true", "APK Signature Scheme v2): false"), CERT),
             (0, VERIFY.replace("APK Signature Scheme v3): true", "APK Signature Scheme v3): false"), CERT),
+            (0, modern + f'V3.1 Signer: certificate SHA-256 digest: {CERT}\n', CERT),
+            (0, modern + 'Number of signers: 1\n', CERT),
+            (0, modern + 'Verified using v3.1 scheme (APK Signature Scheme v3.1): true\n', CERT),
+            (0, modern.replace('V3.0 Signer:', 'V3.1 Signer:'), CERT),
         ):
             with self.assertRaises(ValueError):
                 signer.verify_signed_signer(code, output, fingerprint)

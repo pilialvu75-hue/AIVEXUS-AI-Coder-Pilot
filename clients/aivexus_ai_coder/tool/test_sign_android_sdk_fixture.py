@@ -73,9 +73,6 @@ def main():
         result = subprocess.run(apksigner + ["verify", "--verbose", "--print-certs", str(signed)],
                                 capture_output=True, text=True, timeout=60, check=False)
         output = result.stdout + "\n" + result.stderr
-        # This is ONLY the disposable no-code fixture's public certificate output.
-        # Preserve its bounded format for verifier compatibility diagnosis.
-        print('Disposable SDK verification format:', repr(output[:8192]))
         signer.verify_signed_signer(result.returncode, output, fingerprint)
         signer.verify_payload_equivalence(unsigned, signed)
         signer.check_alignment(align, signed)

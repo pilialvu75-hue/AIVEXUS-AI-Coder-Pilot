@@ -23,7 +23,9 @@ from qualify_android_unsigned import (
 
 SIGNED_SCHEMA = "aivexus-ai-coder.android-signed-local.v1"
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-SIGNER = re.compile(r"^Signer #(\d+) certificate SHA-256 digest:\s*([a-f0-9]{64})\s*$", re.M | re.I)
+# Build Tools 37 emits "V3.0 Signer:"; older SDKs enumerate "Signer #1".
+# Do not match public-key fingerprints or SDK-range/rotation signers.
+SIGNER = re.compile(r"^(?:Signer #1|V3\.0 Signer:) certificate SHA-256 digest:\s*([a-f0-9]{64})$", re.I)
 
 
 def unique_pairs(items):
@@ -66,11 +68,16 @@ def prior_version(prior: dict, expected_certificate: str, candidate: str) -> str
 
 
 def signer_fingerprint(text: str) -> str:
-    matches = SIGNER.findall(text)
-    require(len(matches) == 1 and matches[0][0] == "1"
-            and re.search(r"^Number of signers:\s*1\s*$", text, re.M) is not None,
-            "Expected exactly one verified APK signer")
-    return matches[0][1].lower()
+    lines = text.splitlines()
+    counts = [line for line in lines if line.lower().startswith("number of signers:")]
+    cert_lines = [line for line in lines if "signer" in line.lower()
+                  and "certificate sha-256 digest:" in line.lower()]
+    require(len(counts) == 1 and re.fullmatch(r"Number of signers:\s*1", counts[0]) is not None
+            and len(cert_lines) == 1, "Expected exactly one verified APK signer")
+    match = SIGNER.fullmatch(cert_lines[0])
+    require(match is not None, "Unsupported SDK signer label")
+    assert match is not None
+    return match[1].lower()
 
 
 def verify_signed_signer(returncode: int, output: str, expected_certificate: str) -> None:
@@ -80,6 +87,11 @@ def verify_signed_signer(returncode: int, output: str, expected_certificate: str
         require(re.search(rf"^Verified using {scheme} scheme .*:\s*true\s*$",
                           output, re.M | re.I) is not None,
                 f"Signed APK missing verified {scheme} signature")
+    # This first permanent-key path does not authorize rotation or a second
+    # platform-specific signer, even when the SDK otherwise verifies the APK.
+    require(re.search(r"^Verified using v3\.[12] scheme .*:\s*true\s*$",
+                      output, re.M | re.I) is None,
+            "Unexpected certificate rotation signature scheme")
     require(signer_fingerprint(output) == expected_certificate, "APK signer certificate changed")
 
 
