@@ -1,0 +1,43 @@
+name: Groq public synthetic qualification
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Fixed model only, verify Free Plan and no billing before dispatch
+        required: true
+        type: choice
+        options:
+          - openai/gpt-oss-120b
+          - qwen/qwen3.8-27b
+          - openai/gpt-oss-20b
+permissions: {}
+concurrency:
+  group: aivexus-ai-coder-pilot
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' &&
+      github.repository_id == '1508533537' &&
+      github.event.repository.private == false &&
+      github.event.repository.owner.id == 277179741 &&
+      github.actor_id == '277179741' &&
+      github.event.sender.id == 277179741 &&
+      github.ref == 'refs/heads/main' &&
+      vars.GROQ_FREE_VERIFIED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_groq.py -v
+      - name: Validate only the fixed public arithmetic fixture
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_FREE_VERIFIED: ${{ vars.GROQ_FREE_VERIFIED }}
+          GROQ_PROBE_MODEL: ${{ inputs.model }}
+        run: python3 -B tools/groq_probe.py
