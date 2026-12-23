@@ -70,8 +70,12 @@ class TestPilot(unittest.TestCase):
             with self.assertRaises(providers.ProviderRefused): pilot.generate(EVENT,BASE,{"OPENROUTER_API_KEY":"dummy"})
 
     def test_verified_fallback_order(self):
-        env={"OPENROUTER_API_KEY":"a","NVIDIA_API_KEY":"b","NVIDIA_FREE_VERIFIED":"true","GEMINI_API_KEY":"c","GEMINI_FREE_VERIFIED":"true"}
+        env={"OPENROUTER_API_KEY":"a","NVIDIA_API_KEY":"b","NVIDIA_FREE_VERIFIED":"true","NVIDIA_KIMI_FREE_VERIFIED":"true","GEMINI_API_KEY":"c","GEMINI_FREE_VERIFIED":"true"}
         self.assertEqual([x[0] for x in providers.candidates(env,[{"content":"s"},{"content":"u"}])],["openrouter-nemotron","nvidia-kimi","nvidia-nemotron","gemini","openrouter-particle","openrouter-flint"])
+    def test_nvidia_nemotron_independent_of_kimi(self):
+        env={"NVIDIA_API_KEY":"dummy","NVIDIA_FREE_VERIFIED":"true"}
+        self.assertEqual([x[0] for x in providers.candidates(env,[])],["nvidia-nemotron"])
+        self.assertEqual(list(providers.candidates({"NVIDIA_API_KEY":"dummy","NVIDIA_KIMI_FREE_VERIFIED":"true"},[])),[])
     def test_unverified_disabled(self):
         self.assertEqual([x[0] for x in providers.candidates({"OPENROUTER_API_KEY":"a","NVIDIA_API_KEY":"b","GEMINI_API_KEY":"c","MISTRAL_API_KEY":"d"},[])],["openrouter-nemotron","openrouter-particle","openrouter-flint"])
     def test_network_fallback(self):
