@@ -1,0 +1,48 @@
+name: Gemini free-tier synthetic probe
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gemini-synthetic-probe.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' && github.event.repository.private == false && github.actor_id == '277179741' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Test one fixed arithmetic request on the owner-confirmed free project
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key:
+              print("PROBE_ABSENT gemini")
+              sys.exit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise RuntimeError("redirect refused")
+          url="https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent"
+          payload={"contents":[{"role":"user","parts":[{"text":"What is two plus two? Return only the digit 4, no explanation."}]}],"generationConfig":{"maxOutputTokens":512,"temperature":0.1}}
+          start=time.monotonic()
+          try:
+              req=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=60) as response:
+                  raw=response.read(128001)
+                  status=response.status
+              if len(raw)>128000:
+                  raise ValueError("response cap")
+              c=json.loads(raw)["candidates"][0]
+              answer="".join(p.get("text","") for p in c["content"]["parts"] if not p.get("thought"))
+              ok=status==200 and c.get("finishReason")=="STOP" and answer.strip()=="4"
+              print("PROBE_RESULT gemini-helium HTTP",status,"PASS" if ok else "FAIL","seconds",round(time.monotonic()-start,1))
+              sys.exit(0 if ok else 1)
+          except urllib.error.HTTPError as error:
+              print("PROBE_HTTP gemini-helium",error.code)
+              sys.exit(1)
+          except Exception as error:
+              print("PROBE_TRANSPORT_OR_FORMAT gemini-helium",type(error).__name__)
+              sys.exit(1)
+          PY
