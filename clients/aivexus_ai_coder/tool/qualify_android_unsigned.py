@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import zipfile
@@ -183,29 +184,47 @@ def verify_apksigner_negative(returncode: int, output: str) -> None:
             "Unsigned status not independently demonstrated")
 
 
-def tool_paths() -> tuple[Path, Path]:
-    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ".")
+def sdk_tool_commands(sdk: Path, *, windows: bool, java: str | None = None) -> tuple[list[str], list[str]]:
+    """Construct argv for the official Android SDK tools, never a command shell."""
     def version_num(path: Path) -> tuple[int, ...]:
         return tuple(map(int, path.name.split(".")))
     directories = [p for p in (sdk / "build-tools").glob("*")
                    if re.fullmatch(r"\d+(?:\.\d+)+", p.name)]
     for p in sorted(directories, key=version_num, reverse=True):
-        aapt, apksigner = p / "aapt", p / "apksigner"
-        if aapt.is_file() and apksigner.is_file():
-            return aapt, apksigner
+        if windows:
+            aapt, jar = p / "aapt.exe", p / "lib" / "apksigner.jar"
+            # apksigner.bat is an SDK wrapper for java -jar. Use the same jar
+            # directly so Windows cmd.exe cannot interpret APK path characters.
+            if aapt.is_file() and jar.is_file() and java:
+                return [str(aapt)], [java, "-jar", str(jar)]
+        else:
+            aapt, apksigner = p / "aapt", p / "apksigner"
+            if aapt.is_file() and apksigner.is_file():
+                return [str(aapt)], [str(apksigner)]
     raise ValueError("Android SDK build tools unavailable")
 
+
+def tool_commands() -> tuple[list[str], list[str]]:
+    sdk_string = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    require(bool(sdk_string), "Android SDK is not configured")
+    assert sdk_string is not None
+    windows = os.name == "nt"
+    java = shutil.which("java") if windows else None
+    if windows:
+        require(java is not None and Path(java).is_absolute()
+                and Path(java).suffix.lower() == ".exe", "Java executable unavailable")
+    return sdk_tool_commands(Path(sdk_string).resolve(), windows=windows, java=java)
 
 def qualify(root: Path, apk: Path, source_commit: str, prior: str | None) -> dict:
     version = version_from_pubspec(root)
     require(COMMIT.fullmatch(source_commit) is not None, "Invalid source commit")
     gate = version_gate(version, prior)
     size, digest = verify_unsigned_archive(apk)
-    aapt, apksigner = tool_paths()
-    badge = subprocess.run([str(aapt), "dump", "badging", str(apk)],
+    aapt, apksigner = tool_commands()
+    badge = subprocess.run(aapt + ["dump", "badging", str(apk)],
                            capture_output=True, text=True, timeout=60, check=True)
     metadata = verify_badging(badge.stdout, version)
-    signer = subprocess.run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
+    signer = subprocess.run(apksigner + ["verify", "--verbose", "--print-certs", str(apk)],
                             capture_output=True, text=True, timeout=60, check=False)
     verify_apksigner_negative(signer.returncode, signer.stdout + "\n" + signer.stderr)
     require(apk_bytes(apk) == (size, digest), "APK changed after tool verification")
