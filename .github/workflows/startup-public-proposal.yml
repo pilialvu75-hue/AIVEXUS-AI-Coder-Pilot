@@ -1,0 +1,67 @@
+name: Android startup public-source proposal
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: aivexus-startup-proposal
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: >-
+      github.repository == 'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot' &&
+      github.event.repository.private == false &&
+      github.actor_id == '277179741' &&
+      github.triggering_actor == 'pilialvu75-hue' &&
+      github.ref == 'refs/heads/main' &&
+      vars.STARTUP_PROPOSAL_VERIFIED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      STARTUP_PROPOSAL_VERIFIED: ${{ vars.STARTUP_PROPOSAL_VERIFIED }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools -v
+      - name: Fetch fixed public excerpts without provider credentials
+        run: python3 tools/startup_proposal.py collect "$RUNNER_TEMP/startup-context.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: startup-public-context
+          path: ${{ runner.temp }}/startup-context.json
+          retention-days: 1
+          if-no-files-found: error
+  propose:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: startup-public-context
+          path: ${{ runner.temp }}/startup-input
+      - name: Produce findings and optional text edits for human review
+        env:
+          STARTUP_PROPOSAL_VERIFIED: ${{ vars.STARTUP_PROPOSAL_VERIFIED }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_VERIFIED: ${{ vars.GEMINI_FREE_VERIFIED }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_FREE_VERIFIED: ${{ vars.NVIDIA_FREE_VERIFIED }}
+          NVIDIA_KIMI_FREE_VERIFIED: ${{ vars.NVIDIA_KIMI_FREE_VERIFIED }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 tools/startup_proposal.py propose "$RUNNER_TEMP/startup-input/startup-context.json" "$RUNNER_TEMP/startup-proposal.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: startup-proposal-UNTESTED
+          path: ${{ runner.temp }}/startup-proposal.json
+          retention-days: 1
+          if-no-files-found: error

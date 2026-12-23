@@ -1,0 +1,20 @@
+name: Startup proposal offline verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/startup_proposal.py'
+      - 'tools/test_startup_proposal.py'
+      - '.github/workflows/startup-public-proposal.yml'
+      - '.github/workflows/startup-proposal-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools -p 'test_startup_proposal.py' -v
