@@ -181,5 +181,54 @@ class AndroidUnsignedQualificationTests(unittest.TestCase):
                 tool.verify_apksigner_negative(code, text)
 
 
+    def test_windows_sdk_commands_use_java_jar_without_shell(self):
+        sdk = self.root / "SDK path & literal"
+        for version in ("9.0.0", "36.0.0"):
+            build = sdk / "build-tools" / version
+            (build / "lib").mkdir(parents=True)
+            (build / "aapt.exe").touch()
+            (build / "apksigner.bat").touch()
+            (build / "lib" / "apksigner.jar").touch()
+        jar = sdk / "build-tools" / "36.0.0" / "lib" / "apksigner.jar"
+        java = str(self.root / "Java path" / "java.exe")
+        self.assertEqual(tool.sdk_tool_commands(sdk, windows=True, java=java), (
+            [str(jar.parent.parent / "aapt.exe")], [java, "-jar", str(jar)]))
+        with self.assertRaises(ValueError):
+            tool.sdk_tool_commands(sdk, windows=True, java=None)
+        jar.unlink()
+        (sdk / "build-tools" / "9.0.0" / "lib" / "apksigner.jar").unlink()
+        # Never fall back to executing a batch wrapper through CMD.
+        with self.assertRaises(ValueError):
+            tool.sdk_tool_commands(sdk, windows=True, java=java)
+
+    def test_linux_sdk_commands_preserve_native_executable(self):
+        sdk = self.root / "sdk"
+        build = sdk / "build-tools" / "36.0.0"
+        build.mkdir(parents=True)
+        for name in ("aapt", "apksigner"):
+            (build / name).touch()
+        self.assertEqual(tool.sdk_tool_commands(sdk, windows=False), (
+            [str(build / "aapt")], [str(build / "apksigner")]))
+
+    def test_qualify_passes_literal_windows_paths_to_subprocess(self):
+        from unittest.mock import patch
+        from subprocess import CompletedProcess
+        apk = self.root / "release & test.apk"
+        make_apk(apk)
+        prefix = ([str(self.root / "aapt.exe")],
+                  [str(self.root / "java.exe"), "-jar", str(self.root / "apksigner.jar")])
+        with patch.object(tool, "tool_commands", return_value=prefix), patch.object(
+            tool.subprocess, "run", side_effect=[
+                CompletedProcess([], 0, stdout=BADGING, stderr=""),
+                CompletedProcess([], 1, stdout="DOES NOT VERIFY", stderr="ERROR: Missing META-INF/MANIFEST.MF"),
+            ]) as run:
+            result = tool.qualify(self.root, apk, "a" * 40, None)
+        self.assertEqual(result["signing"], "unsigned_verified")
+        self.assertEqual(run.call_args_list[0].args[0], prefix[0] + ["dump", "badging", str(apk)])
+        self.assertEqual(run.call_args_list[1].args[0], prefix[1] + ["verify", "--verbose", "--print-certs", str(apk)])
+        for call in run.call_args_list:
+            self.assertFalse(call.kwargs.get("shell", False))
+
+
 if __name__ == "__main__":
     unittest.main()
