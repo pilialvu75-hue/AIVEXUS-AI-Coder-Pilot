@@ -25,6 +25,14 @@ The proposal is validated with a closed Python AST grammar and rebuilt canonical
 The verification job has read-only access and no provider secret. The publisher
 revalidates and writes only the fixture into an isolated branch; it opens a draft
 PR, never merges, edits workflows, triggers a release, or changes any real project.
+The workflow title includes the public source comment ID. Generation appends
+GitHub-observed issue/comment/run/attempt IDs and routing mode to the verified
+artifact; verification and publishing reject a stale/cross-comment artifact or
+mode mismatch, including a re-run attempt. The draft PR contains only the
+fixed public comment/run links, base SHA and mode in addition to the existing
+safe description. These receipts are inputs for a future owner-only read-only
+status reconciler, not proof by themselves of a successful workflow or a
+live backend. No new provider, credentials, permissions or transport enabled.
 Do not enable repository-wide write defaults; the publisher has job-local permissions.
 GitHub's setting to allow Actions to open PRs is needed in this sandbox only.
 The PR is expected to receive CodeRabbit review, which must be verified separately.

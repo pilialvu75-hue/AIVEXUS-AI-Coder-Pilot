@@ -1,4 +1,6 @@
 name: AI Coder Public Pilot
+# Public numeric metadata only; no issue text, token, or prompt in the run title.
+run-name: AI Coder pilot comment ${{ github.event.comment.id }}
 on:
   issue_comment:
     types: [created]
@@ -96,11 +98,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.sha }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          ROUTING_MODE: ${{ github.event.comment.body == '/ai-potenza correggi la somma in demo/calculator.py' && 'potenza' || 'risparmio' }}
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "pilialvu75-hue/AIVEXUS-AI-Coder-Pilot"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$BASE_SHA"
-          [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]
+          [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$COMMENT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ROUTING_MODE" == "risparmio" || "$ROUTING_MODE" == "potenza" ]]
           branch="ai-pilot-issue-$ISSUE_NUMBER-$GITHUB_RUN_ID"
           file_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/demo/calculator.py?ref=$BASE_SHA" --jq .sha)"
           gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$branch" -f sha="$BASE_SHA" --silent
@@ -109,5 +117,5 @@ jobs:
             -f sha="$file_sha" -f content="$(base64 -w0 demo/calculator.py)" --silent
           gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" \
             -f title="AI pilot: correct addition" -f head="$branch" -f base="main" \
-            -f body="Synthetic public pilot. Only the arithmetic fixture was changed. Independently validated. No automated merge. Related issue #$ISSUE_NUMBER." \
+            -f body="Synthetic public pilot. Only the arithmetic fixture was changed. Independently validated. No automated merge. Related issue #$ISSUE_NUMBER. Public provenance: comment https://github.com/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER#issuecomment-$COMMENT_ID; run https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT); base $BASE_SHA; mode $ROUTING_MODE." \
             -F draft=true --jq .html_url
