@@ -29,6 +29,11 @@ void main() {
     expect(() => ManualProposal.parse(envelope(content:'password=abcdefgh'),expectedRepo:pilotRepository,expectedBase:sha),throwsFormatException);
     expect(() => ManualProposal.parse(envelope().replaceFirst('--- content ---','mode: execute\n--- content ---'),expectedRepo:pilotRepository,expectedBase:sha),throwsFormatException);
   });
+  test('Verified AI Orchestrator repository navigation grants no proposal authority', () {
+    final actual=repositoryForTarget(aiOrchestrator)!.fullName;
+    expect(()=>ManualProposal.parse(envelope(repo:actual),expectedRepo:actual,expectedBase:sha),throwsFormatException);
+    expect(()=>ManualProposal.parse(envelope(repo:actual,path:'lib/main.dart'),expectedRepo:pilotRepository,expectedBase:sha),throwsFormatException);
+  });
   test('external notes preserved across archive restart, old archive readable', () {
     final old = DraftBook.decode('{"version":1,"drafts":[]}');
     expect(old.notes,isEmpty);

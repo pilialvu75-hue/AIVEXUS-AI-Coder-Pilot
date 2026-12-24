@@ -4,7 +4,32 @@ enum Mode { risparmio, potenza }
 enum Actor { owner, supervisor, executor }
 enum Stage { draft, queued, sent, replyReceived, providerRun }
 const pilot = 'AIVEXUS-AI-Coder-Pilot';
-const targets = <String>[pilot, 'AI Orchestrator', 'ADS Kill', 'VoiceBridge', 'AIVEXUS Web'];
+const aiOrchestrator = 'AI Orchestrator';
+const targets = <String>[pilot, aiOrchestrator, 'ADS Kill', 'VoiceBridge', 'AIVEXUS Web'];
+
+// Navigation allowlist only. This is not a dispatch or proposal permission.
+enum RepositorySection { root, issues, pulls, actions }
+
+class RepositoryNavigation {
+  final String fullName;
+  const RepositoryNavigation._(this.fullName);
+
+  Uri location(RepositorySection section) {
+    final suffix=section==RepositorySection.root ? '' : '/${section.name}';
+    return Uri.https('github.com','/$fullName$suffix');
+  }
+}
+
+RepositoryNavigation? repositoryForTarget(String target) {
+  switch(target) {
+    case pilot:
+      return const RepositoryNavigation._('pilialvu75-hue/AIVEXUS-AI-Coder-Pilot');
+    case aiOrchestrator:
+      return const RepositoryNavigation._('pilialvu75-hue/Ai-orchestrator-riserva');
+    default:
+      return null;
+  }
+}
 
 class Draft {
   final String prompt;
