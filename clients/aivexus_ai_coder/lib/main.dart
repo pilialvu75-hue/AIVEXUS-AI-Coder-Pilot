@@ -6,6 +6,7 @@ import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
 import 'contract.dart';
 import 'handoff_page.dart';
+import 'aio_participant_page.dart';
 
 void main() {
   final startupWatch=Stopwatch()..start();
@@ -281,6 +282,15 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     final body = [chat(), jobs(), dudu()][tab];
     return Scaffold(
       appBar: AppBar(title: const Text('AIVEXUS AI Coder'), actions: [
+        Tooltip(
+          message: 'AI Orchestrator LOCAL — non collegato',
+          child: TextButton(
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const AioParticipantPage()),
+            ),
+            child: const Text('AIO LOCAL'),
+          ),
+        ),
         IconButton(
           tooltip: 'Aggiorna e diagnostica',
           icon: const Icon(Icons.settings),
