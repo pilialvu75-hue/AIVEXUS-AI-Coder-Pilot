@@ -26,6 +26,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
   String? _requestId;
   String? _error;
   bool _busy = false;
+  bool _connectionConfirmed = false;
 
   String _newId() {
     final random = Random.secure();
@@ -48,6 +49,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
       }
       _client = candidate;
       _paired = info;
+      _connectionConfirmed = true;
     } catch (_) {
       candidate?.close();
       if (mounted) _key.clear();
@@ -62,7 +64,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
     final paired = _paired;
     final model = paired?.model;
     final prompt = _prompt.text;
-    if (_busy || client == null || paired == null || model == null ||
+    if (_busy || !_connectionConfirmed || client == null || paired == null || model == null ||
         prompt.trim().isEmpty || prompt.length > paired.maxPromptChars) return;
     final id = _newId();
     setState(() {
@@ -78,6 +80,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
       );
     } catch (_) {
       // Unknown result may already have executed. Do not retry automatically.
+      _connectionConfirmed = false;
       _error = 'Invio non confermato. Controlla lo stato prima di un nuovo invio.';
     } finally {
       if (mounted) setState(() { _busy = false; });
@@ -91,7 +94,9 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
     setState(() { _busy = true; _error = null; });
     try {
       _receipt = cancel ? await client.cancel(id) : await client.status(id);
+      _connectionConfirmed = true;
     } catch (_) {
+      _connectionConfirmed = false;
       _error = 'Stato non confermato. Verifica la sessione in AI Orchestrator.';
     } finally {
       if (mounted) setState(() { _busy = false; });
@@ -106,6 +111,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
     setState(() {
       _client = null;
       _paired = null;
+      _connectionConfirmed = false;
       _receipt = null;
       _requestId = null;
       _error = null;
@@ -158,7 +164,8 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
                     child: const Text('Collega AI Orchestrator'),
                   ),
                 ] else ...[
-                  const Text('Stato: istanza locale collegata'),
+                  Text(_connectionConfirmed ? 'Stato: istanza locale collegata' :
+                      'Stato: collegamento non confermato — nuovo invio indisponibile'),
                   Text('Modello selezionato: ${paired.model ?? "Non disponibile"}'),
                   const Text('Scrivi o incolla soltanto il testo che vuoi '
                       'inviare. Nessuna cronologia o repository viene allegato automaticamente.'),
@@ -170,7 +177,7 @@ class _AioParticipantPageState extends State<AioParticipantPage> {
                     decoration: const InputDecoration(labelText: 'Prompt da inviare'),
                   ),
                   FilledButton(
-                    onPressed: _busy || paired.model == null || _prompt.text.trim().isEmpty ||
+                    onPressed: _busy || !_connectionConfirmed || paired.model == null || _prompt.text.trim().isEmpty ||
                         (_requestId != null && !terminal) ? null : _send,
                     child: const Text('Invia questo testo a LOCAL'),
                   ),

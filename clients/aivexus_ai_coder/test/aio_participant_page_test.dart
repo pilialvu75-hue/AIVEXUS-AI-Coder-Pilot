@@ -26,6 +26,7 @@ class _FixtureClient extends AioParticipantClient {
   _FixtureClient(String key) : super(pairingKey: key);
   int connections = 0;
   int sends = 0;
+  bool statusUnavailable = false;
   bool closed = false;
   String? id;
   String? sentPrompt;
@@ -57,6 +58,7 @@ class _FixtureClient extends AioParticipantClient {
 
   @override
   Future<AioParticipantReceipt> status(String requestId) async {
+    if (statusUnavailable) throw const AioParticipantClientError('local_connection_unavailable');
     return AioParticipantReceipt(id: requestId, model: fixtureModel,
         status: 'completed', answer: 'Risposta fixture locale');
   }
@@ -182,8 +184,15 @@ void main() {
       expect(tester.widget<FilledButton>(send).onPressed, isNull);
       final status = find.widgetWithText(OutlinedButton, 'Controlla stato');
       await tester.ensureVisible(status);
+      fixture!.statusUnavailable = true;
       await tester.tap(status);
       await tester.pumpAndSettle();
+      expect(find.text('Stato: collegamento non confermato — nuovo invio indisponibile'), findsOneWidget);
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      fixture!.statusUnavailable = false;
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      expect(find.text('Stato: istanza locale collegata'), findsOneWidget);
       expect(find.byWidgetPredicate((widget) => widget is SelectableText &&
           widget.data == 'Risposta fixture locale'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
