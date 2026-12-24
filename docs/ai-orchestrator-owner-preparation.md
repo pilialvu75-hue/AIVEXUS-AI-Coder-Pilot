@@ -36,6 +36,32 @@ exactly-once execution of a remote action. No service is commissioned and no
 external job is dispatched. Offline tests exercise `prepare()` across restart,
 separate process, competing requests and failure cases.
 
+## HTTP boundary qualification (no commissioned listener)
+
+`tools/aio_preparation_http.py` composes the durable preparation journal with
+an injected owner confirmation verifier, independent fixed-repository resolver,
+and trusted clock. Its only accepted request is a bounded JSON POST to
+`/v1/owner-preparation` on an exact loopback Host. The handler rejects
+cross-origin/forwarded requests, client-supplied authority fields, duplicate
+JSON keys and unsupported framing; no CORS, cookies or prompt/credential
+logging. The verifier receives authorization plus the exact digest, never the
+raw prompt. The resolver receives no caller-selected repository URL or ref.
+Without matching trusted owner confirmation, it is not called. The journal
+rechecks the exact repository/current head and atomic binding before a receipt.
+Every response remains preparation-only, not a queued/sent/provider-run status.
+Unavailable dependencies fail closed with sanitized errors.
+
+Only the offline tests instantiate an ephemeral `HTTPServer` on 127.0.0.1
+using synthetic verifier/repository data and a temporary real SQLite store.
+They exercise actual HTTP request/response and restarting the server. No
+listener constructor, native endpoint, authentication implementation,
+production key, GitHub API calls, dispatch or installation is provided.
+The authenticated existing Web jobs route is restricted to the synthetic
+pilot and its dispatch credential remains uncommissioned; native only opens
+its browser link. Neither is authority for this new scope. The native/client
+submit action remains disabled until an approved owner-verified service and
+repository-specific permissions are genuinely commissioned.
+
 ## Activation prerequisites (not implemented)
 
 1. Establish a commissioned owner-authenticated server route scoped to this
