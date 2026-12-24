@@ -32,6 +32,7 @@ class CoderPage extends StatefulWidget {
 }
 class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
   final input=TextEditingController();
+  final chatScroll=ScrollController();
   // Remains local/idle until the owner opens or requests diagnostic history.
   final maintenanceDiagnostics=CoderLocalDiagnostics();
   int? _firstFrameElapsedMs;
@@ -67,7 +68,7 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
       if(mounted)setState((){failure='Archivio locale non leggibile: nessun dato verrà sovrascritto.';busy=false;});
     }
   }
-  @override void dispose(){WidgetsBinding.instance.removeObserver(this);maintenanceDiagnostics.disableCapture();input.dispose();super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);maintenanceDiagnostics.disableCapture();input.dispose();chatScroll.dispose();super.dispose();}
   Future<bool> persist(DraftBook next) async {
     if(!ready||busy)return false;
     setState((){busy=true;failure=null;});
@@ -116,6 +117,11 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
       target = draft.target;
       mode = draft.mode;
       failure = null;
+    });
+    // The edit action lives below the composer. Bring the resumed text into
+    // view instead of leaving mobile users stranded at the bottom of the list.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && chatScroll.hasClients) chatScroll.jumpTo(0);
     });
   }
 
@@ -182,7 +188,7 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Impossibile aprire il collegamento.')));
   }
   Widget link(String title,String url)=>OutlinedButton(onPressed:()=>open(url),child:Text(title));
-  Widget chat()=>ListView(padding:const EdgeInsets.all(16),children:[
+  Widget chat()=>ListView(controller:chatScroll,padding:const EdgeInsets.all(16),children:[
     Text('Chat a tre · anteprima locale',style:Theme.of(context).textTheme.headlineSmall),
     const Text('Roberto — proprietario · Bozze locali'),
     const Text('Dudù — supervisore · non collegato'),
