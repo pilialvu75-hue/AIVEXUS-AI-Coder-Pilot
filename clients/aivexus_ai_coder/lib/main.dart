@@ -21,13 +21,15 @@ class SecureDraftStorage implements DraftStorage {
 class CoderApp extends StatelessWidget {
   final DraftStorage storage;
   final Stopwatch? startupWatch;
-  const CoderApp({super.key,required this.storage,this.startupWatch});
-  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage,startupWatch:startupWatch));
+  final Future<bool> Function(Uri)? externalLauncher;
+  const CoderApp({super.key,required this.storage,this.startupWatch,this.externalLauncher});
+  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage,startupWatch:startupWatch,externalLauncher:externalLauncher));
 }
 class CoderPage extends StatefulWidget {
   final DraftStorage storage;
   final Stopwatch? startupWatch;
-  const CoderPage({super.key,required this.storage,this.startupWatch});
+  final Future<bool> Function(Uri)? externalLauncher;
+  const CoderPage({super.key,required this.storage,this.startupWatch,this.externalLauncher});
   @override State<CoderPage> createState()=>_CoderPageState();
 }
 class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
@@ -183,7 +185,9 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
   static const ownerPortal='https://aivexus.pages.dev/?view=ai-coder';
   Future<void> open(String url) async {
     try {
-      if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;
+      final uri=Uri.parse(url);
+      final launched=await (widget.externalLauncher?.call(uri) ?? launchUrl(uri,mode:LaunchMode.externalApplication));
+      if(launched)return;
     }catch(_){}
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Impossibile aprire il collegamento.')));
   }
@@ -223,11 +227,28 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
       ]),
     )),
   ]);
-  Widget jobs()=>ListView(padding:const EdgeInsets.all(16),children:[
+  Widget jobs(){
+    final repo=repositoryForTarget(target);
+    return ListView(padding:const EdgeInsets.all(16),children:[
     Text('Lavori e verifiche',style:Theme.of(context).textTheme.headlineSmall),
-    const Text('Nessun lavoro condiviso sincronizzato. I seguenti link sono riferimenti al pilot pubblico, non stato in tempo reale.'),
+    Text('Progetto selezionato: $target'),
+    const Text('Nessun lavoro condiviso sincronizzato. I collegamenti aprono GitHub nel browser, non sono uno stato in tempo reale.'),
+    if(repo!=null) ...[
+      SelectableText(repo.fullName),
+      const Text('Repository pubblico: non inserire in Issues, PR o commenti codice privato, log sensibili o credenziali.'),
+      Wrap(spacing:8,children:[
+        link('Apri repository',repo.location(RepositorySection.root).toString()),
+        link('Apri Issues',repo.location(RepositorySection.issues).toString()),
+        link('Apri Pull Request',repo.location(RepositorySection.pulls).toString()),
+        link('Apri Actions del progetto',repo.location(RepositorySection.actions).toString()),
+      ]),
+    ] else
+      const Text('Collegamento repository non verificato per questo progetto.'),
+    if(target==aiOrchestrator)
+      const Text('Puoi consultare il repository AI Orchestrator ed eventualmente creare una Issue manualmente in GitHub. La bozza resta locale: nessun invio, modifica o avvio automatico; workflow di esecuzione non collegato.'),
     link('Apri AI Coder Web (accesso proprietario)',ownerPortal),
     const Text('Apre il portale privato nel browser; richiede il tuo accesso. Nessuna bozza viene trasferita e l’invio resta indisponibile finché il backend non è collegato.'),
+    if(target==pilot) ...[
     const SizedBox(height:16),
     const Text('PR #2: esempio storico della correzione del calcolatore.'),
     Wrap(spacing:8,children:[link('Apri PR #2',github+'/pull/2'),link('Apri Actions',github+'/actions'),link('Apri Issue pilot',github+'/issues/1')]),
@@ -235,7 +256,9 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     SelectableText(mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py'),
     OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py')),child:const Text('Copia comando pilot (non invia)')),
     const Text('Sono supportati solo i comandi esatti del pilot. Non inserire codice privato o credenziali nel pilot pubblico.'),
+    ],
   ]);
+  }
   Widget dudu()=>ListView(padding:const EdgeInsets.all(16),children:[
     Text('Dudù · collegamento privato',style:Theme.of(context).textTheme.headlineSmall),
     const Text('Obiettivo: dialogo autentico a tre fra utente, Dudù e il modello esecutore, con stato, revisione, PR e test nella stessa conversazione.'),

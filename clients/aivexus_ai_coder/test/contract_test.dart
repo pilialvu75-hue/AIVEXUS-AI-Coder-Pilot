@@ -1,6 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/contract.dart';
 void main(){
+  test('Navigation maps AI Orchestrator to exact repository and never to pilot', () {
+    final repo=repositoryForTarget(aiOrchestrator)!;
+    expect(repo.fullName, 'pilialvu75-hue/Ai-orchestrator-riserva');
+    expect(repo.location(RepositorySection.root).toString(), 'https://github.com/pilialvu75-hue/Ai-orchestrator-riserva');
+    for (final section in [RepositorySection.issues,RepositorySection.pulls,RepositorySection.actions]) {
+      final uri=repo.location(section);
+      expect(uri.toString(), 'https://github.com/pilialvu75-hue/Ai-orchestrator-riserva/${section.name}');
+      expect(uri.hasQuery,isFalse);
+      expect(uri.hasFragment,isFalse);
+    }
+    expect(repositoryForTarget(pilot)!.fullName,'pilialvu75-hue/AIVEXUS-AI-Coder-Pilot');
+    for(final target in ['ADS Kill','VoiceBridge','AIVEXUS Web','AI Orchestrator/../../evil','unknown']) {
+      expect(repositoryForTarget(target),isNull);
+    }
+  });
   test('Mode and target survive restart',(){
     final book=DraftBook().append(Draft('task',pilot,Mode.potenza));
     final recovered=DraftBook.decode(book.encode());

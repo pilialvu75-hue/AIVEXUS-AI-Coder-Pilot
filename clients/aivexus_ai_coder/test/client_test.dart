@@ -148,6 +148,46 @@ void main(){
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Salva bozza locale')).onPressed,isNull);
     expect(storage.data,'broken');
   });
+  testWidgets('Selected AI Orchestrator opens exact public GitHub pages without moving a draft', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final storage=MemoryStorage()..data=DraftBook([
+      Draft('Private local task, do not export', aiOrchestrator, Mode.risparmio),
+    ]).encode();
+    final initial=storage.data;
+    final opened=<Uri>[];
+    await tester.pumpWidget(CoderApp(storage:storage,externalLauncher:(uri) async {
+      opened.add(uri);
+      return true;
+    }));
+    await tester.pumpAndSettle();
+    await revealInChat(tester,find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    await revealInChat(tester,find.widgetWithText(FilledButton,'Invia (non collegato)'));
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Invia (non collegato)')).onPressed,isNull);
+    await tester.tap(find.text('Lavori'));
+    await tester.pumpAndSettle();
+    expect(opened,isEmpty);
+    expect(find.text('Progetto selezionato: AI Orchestrator'),findsOneWidget);
+    expect(find.text('pilialvu75-hue/Ai-orchestrator-riserva'),findsOneWidget);
+    expect(find.text('Copia comando pilot (non invia)'),findsNothing);
+    for(final entry in {
+      'Apri repository':'',
+      'Apri Issues':'/issues',
+      'Apri Pull Request':'/pulls',
+      'Apri Actions del progetto':'/actions',
+    }.entries) {
+      final button=find.text(entry.key);
+      await revealInChat(tester,button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(opened.last.toString(),'https://github.com/pilialvu75-hue/Ai-orchestrator-riserva${entry.value}');
+      expect(opened.last.hasQuery,isFalse);
+    }
+    expect(opened.length,4);
+    expect(storage.data,initial);
+  });
   testWidgets('Mobile navigation exposes disconnected supervisor and jobs', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
