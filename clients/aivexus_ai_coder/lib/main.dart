@@ -39,6 +39,7 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
   Mode mode=Mode.risparmio;
   String target=pilot;
   int tab=0;
+  int? editingDraftIndex;
   bool ready=false, busy=true;
   String? failure;
   @override void initState(){
@@ -79,15 +80,74 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
       return false;
     }
   }
+  bool get _composerDirty {
+    final editing = editingDraftIndex;
+    if (editing == null) return input.text.trim().isNotEmpty;
+    final original = book.drafts[editing];
+    return input.text != original.prompt || target != original.target || mode != original.mode;
+  }
+
+  Future<bool> _confirmDiscardComposer() async {
+    if (!_composerDirty) return true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Scartare il testo non salvato?'),
+        content: const Text('Le bozze già salvate restano nell’archivio locale.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Scarta modifiche')),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> resumeDraft(int index) async {
+    if (!ready || busy || editingDraftIndex == index) return;
+    final draft = book.drafts[index];
+    if (!await _confirmDiscardComposer() || !mounted || busy) return;
+    // The local archive cannot be edited while a save is in flight.
+    // Recheck identity after the dialog before replacing the compositor.
+    if (index >= book.drafts.length || !identical(book.drafts[index], draft)) return;
+    setState(() {
+      editingDraftIndex = index;
+      input.text = draft.prompt;
+      target = draft.target;
+      mode = draft.mode;
+      failure = null;
+    });
+  }
+
+  Future<void> finishEditing() async {
+    if (busy || editingDraftIndex == null) return;
+    if (!await _confirmDiscardComposer() || !mounted || busy) return;
+    setState(() {
+      editingDraftIndex = null;
+      input.clear();
+      failure = null;
+    });
+  }
+
   Future<void> save() async {
+    if (!ready || busy) return;
     try {
-      final next=book.append(Draft(input.text.trim(),target,mode));
-      if(await persist(next))input.clear();
+      final draft = Draft(input.text.trim(), target, mode);
+      final editing = editingDraftIndex;
+      final next = editing == null ? book.append(draft) : book.replace(editing, draft);
+      if (await persist(next) && mounted) {
+        setState(() {
+          editingDraftIndex = null;
+          input.clear();
+        });
+      }
     } catch (_) {
       if(mounted)setState(()=>failure='Inserisci un testo (massimo 2000 caratteri); massimo 10 bozze.');
     }
   }
   Future<void> remove(int index) async {
+    // Freeze deletions while editing a draft: its index must not shift.
+    if (!ready || busy || editingDraftIndex != null) return;
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Eliminare questa bozza locale?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Elimina'))]));
     if(ok==true&&mounted)await persist(book.remove(index));
   }
@@ -114,6 +174,7 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     ));
   }
   static const github='https://github.com/pilialvu75-hue/AIVEXUS-AI-Coder-Pilot';
+  static const ownerPortal='https://aivexus.pages.dev/?view=ai-coder';
   Future<void> open(String url) async {
     try {
       if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;
@@ -132,14 +193,35 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     Text(mode==Mode.risparmio?'Priorità ai modelli gratuiti; Copilot solo come ultima riserva se autorizzato.':'Copilot prima se disponibile nel limite autorizzato, poi modelli gratuiti. Nessun costo extra automatico.'),
     TextField(controller:input,enabled:!busy,maxLength:2000,minLines:2,maxLines:5,decoration:const InputDecoration(labelText:'Scrivi il tuo prompt',border:OutlineInputBorder())),
     if(failure!=null)Text(failure!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    Wrap(spacing:8,children:[FilledButton(onPressed:ready&&!busy?save:null,child:const Text('Salva bozza locale')),const FilledButton(onPressed:null,child:Text('Invia (non collegato)'))]),
+    if (editingDraftIndex != null)
+      Text('Modifica bozza locale n. ${editingDraftIndex! + 1} — non inviata'),
+    Wrap(spacing:8,children:[
+      FilledButton(onPressed:ready&&!busy?save:null,
+        child:Text(editingDraftIndex == null ? 'Salva bozza locale' : 'Salva modifiche bozza')),
+      if (editingDraftIndex != null)
+        OutlinedButton(onPressed:busy?null:finishEditing,child:const Text('Annulla modifica')),
+      const FilledButton(onPressed:null,child:Text('Invia (non collegato)')),
+    ]),
     const SizedBox(height:18),
     const Text('Bozze locali — non inviate'),
-    for(var i=0;i<book.drafts.length;i++)Card(child:ListTile(title:Text(book.drafts[i].prompt),subtitle:Text('Bozza · '+book.drafts[i].target+' · '+book.drafts[i].mode.name),trailing:IconButton(tooltip:'Elimina bozza',onPressed:busy?null:()=>remove(i),icon:const Icon(Icons.delete_outline)))),
+    for(var i=0;i<book.drafts.length;i++)Card(child:ListTile(
+      title:Text(book.drafts[i].prompt),
+      subtitle:Text('Bozza · '+book.drafts[i].target+' · '+book.drafts[i].mode.name),
+      trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+        IconButton(tooltip:'Riprendi bozza ${i+1}',
+          onPressed:ready&&!busy&&editingDraftIndex!=i?()=>resumeDraft(i):null,
+          icon:const Icon(Icons.edit_outlined)),
+        IconButton(tooltip:'Elimina bozza',
+          onPressed:busy||editingDraftIndex!=null?null:()=>remove(i),
+          icon:const Icon(Icons.delete_outline)),
+      ]),
+    )),
   ]);
   Widget jobs()=>ListView(padding:const EdgeInsets.all(16),children:[
     Text('Lavori e verifiche',style:Theme.of(context).textTheme.headlineSmall),
     const Text('Nessun lavoro condiviso sincronizzato. I seguenti link sono riferimenti al pilot pubblico, non stato in tempo reale.'),
+    link('Apri AI Coder Web (accesso proprietario)',ownerPortal),
+    const Text('Apre il portale privato nel browser; richiede il tuo accesso. Nessuna bozza viene trasferita e l’invio resta indisponibile finché il backend non è collegato.'),
     const SizedBox(height:16),
     const Text('PR #2: esempio storico della correzione del calcolatore.'),
     Wrap(spacing:8,children:[link('Apri PR #2',github+'/pull/2'),link('Apri Actions',github+'/actions'),link('Apri Issue pilot',github+'/issues/1')]),

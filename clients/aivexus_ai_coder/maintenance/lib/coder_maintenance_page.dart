@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'coder_local_diagnostics.dart';
+import 'coder_installed_version.dart';
 
 /// Future isolated route for the native AI Coder shell. The user can read
 /// the actual local diagnostic projection. A release channel has not yet
 /// been authorized, so this page never pretends that an update was checked.
 class CoderMaintenancePage extends StatefulWidget {
-  const CoderMaintenancePage({super.key, required this.diagnostics, this.startupElapsedMs});
+  const CoderMaintenancePage({super.key, required this.diagnostics,
+    this.startupElapsedMs, this.readInstalledVersion});
   final CoderLocalDiagnostics diagnostics;
   final int? startupElapsedMs;
+  final Future<CoderInstalledVersion?> Function()? readInstalledVersion;
 
   @override
   State<CoderMaintenancePage> createState() => _CoderMaintenancePageState();
@@ -17,6 +20,16 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
   String? _preview;
   bool _busy = false;
   bool _failed = false;
+  late final Future<CoderInstalledVersion?> _installed;
+
+  @override
+  void initState() {
+    super.initState();
+    // Read only the local native metadata when the maintenance route opens.
+    // No network, updater commissioning, or diagnostic capture here.
+    _installed = Future<CoderInstalledVersion?>.sync(
+      widget.readInstalledVersion ?? CoderInstalledVersion.read);
+  }
 
   Future<void> _setCapture(bool enabled) async {
     if (_busy) return;
@@ -79,6 +92,18 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
     appBar: AppBar(title: const Text('Aggiorna e diagnostica')),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       const Text('Aggiorna', style: TextStyle(fontWeight: FontWeight.bold)),
+      FutureBuilder<CoderInstalledVersion?>(
+        future: _installed,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Text('Lettura della versione installata…');
+          }
+          final installed = snapshot.data;
+          return Text(installed == null
+            ? 'Versione installata non disponibile'
+            : 'Versione installata: ${installed.label}');
+        },
+      ),
       const Text('Canale beta non ancora abilitato. Nessuna verifica online effettuata.'),
       const SizedBox(height: 16),
       const FilledButton(onPressed: null, child: Text('Controlla aggiornamenti')),

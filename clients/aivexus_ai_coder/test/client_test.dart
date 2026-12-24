@@ -25,6 +25,101 @@ void main(){
     await tester.pumpAndSettle();
     expect(DraftBook.decode(storage.data!).drafts.single.mode,Mode.potenza);
   });
+  for (final size in [const Size(390, 844), const Size(1024, 800)]) {
+    testWidgets('Resume and edit the exact saved draft at $size', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = MemoryStorage()..data = DraftBook([
+        Draft('First saved task', pilot, Mode.risparmio),
+        Draft('Second saved task', 'ADS Kill', Mode.potenza),
+      ], [ExternalNote('ADS Kill', 'Preserve note')]).encode();
+      await tester.pumpWidget(CoderApp(storage: storage));
+      await tester.pumpAndSettle();
+      final resume = find.byTooltip('Riprendi bozza 2');
+      await tester.ensureVisible(resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField));
+      final composer = tester.widget<TextField>(find.byType(TextField));
+      expect(composer.controller!.text, 'Second saved task');
+      expect(tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).value, 'ADS Kill');
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Potenza')).selected, isTrue);
+      await tester.enterText(find.byType(TextField), 'Updated second task');
+      await tester.ensureVisible(find.text('Salva modifiche bozza'));
+      await tester.tap(find.text('Salva modifiche bozza'));
+      await tester.pumpAndSettle();
+      final stored = DraftBook.decode(storage.data!);
+      expect(stored.drafts.length, 2);
+      expect(stored.drafts.first.prompt, 'First saved task');
+      expect(stored.drafts.last.prompt, 'Updated second task');
+      expect(stored.drafts.last.target, 'ADS Kill');
+      expect(stored.drafts.last.mode, Mode.potenza);
+      expect(stored.notes.single.text, 'Preserve note');
+      await tester.ensureVisible(find.widgetWithText(FilledButton,'Invia (non collegato)'));
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Invia (non collegato)')).onPressed,isNull);
+      // Reopen from the stored archive rather than retaining in-memory history.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(CoderApp(storage: storage));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Riprendi bozza 2'));
+      await tester.tap(find.byTooltip('Riprendi bozza 2'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Updated second task');
+    });
+  }
+  testWidgets('A save failure keeps the old archive and unsaved change available for retry', (tester) async {
+    final stored = DraftBook([Draft('Original draft', pilot, Mode.risparmio)]).encode();
+    final storage = MemoryStorage()..data = stored;
+    await tester.pumpWidget(CoderApp(storage: storage));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'Unsaved change');
+    storage.fail = true;
+    await tester.ensureVisible(find.text('Salva modifiche bozza'));
+    await tester.tap(find.text('Salva modifiche bozza'));
+    await tester.pumpAndSettle();
+    expect(storage.data, stored);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Unsaved change');
+    expect(find.textContaining('Salvataggio non riuscito'), findsOneWidget);
+    storage.fail = false;
+    await tester.ensureVisible(find.text('Salva modifiche bozza'));
+    await tester.tap(find.text('Salva modifiche bozza'));
+    await tester.pumpAndSettle();
+    expect(DraftBook.decode(storage.data!).drafts.single.prompt, 'Unsaved change');
+  });
+  testWidgets('Opening or cancelling a draft cannot silently discard typed text', (tester) async {
+    final stored = DraftBook([Draft('Saved draft', pilot, Mode.risparmio)]).encode();
+    final storage = MemoryStorage()..data = stored;
+    await tester.pumpWidget(CoderApp(storage: storage));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Unsaved new text');
+    await tester.ensureVisible(find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scartare il testo non salvato?'), findsOneWidget);
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Unsaved new text');
+    expect(storage.data, stored);
+    await tester.ensureVisible(find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarta modifiche'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField));
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Saved draft');
+    await tester.enterText(find.byType(TextField), 'Unsaved edit');
+    await tester.ensureVisible(find.text('Annulla modifica'));
+    await tester.tap(find.text('Annulla modifica'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarta modifiche'));
+    await tester.pumpAndSettle();
+    expect(storage.data, stored);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+  });
   testWidgets('Corrupt archive stays untouched', (tester) async{
     final storage=MemoryStorage()..data='broken';
     await tester.pumpWidget(CoderApp(storage:storage));
@@ -45,6 +140,7 @@ void main(){
     await tester.tap(find.text('Lavori'));
     await tester.pumpAndSettle();
     expect(find.text('Lavori e verifiche'),findsOneWidget);
+    expect(find.text('Apri AI Coder Web (accesso proprietario)'),findsOneWidget);
   });
   for(final size in [const Size(390, 844), const Size(1024, 800)]) {
     testWidgets('Maintenance route in the native shell at $size', (tester) async {

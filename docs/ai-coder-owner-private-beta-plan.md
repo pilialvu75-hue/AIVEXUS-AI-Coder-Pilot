@@ -1,6 +1,6 @@
 # AI Coder — owner-private QA and release qualification
 
-Status: plan only, 23 December 2026. No owner-private beta channel, signing key or trusted Windows publisher is commissioned by this document. The current public pilot may continue its independently reviewed synthetic/offline QA; this plan does not authorize distribution, credentials, migration or expenditure.
+Status: plan only, 23–24 December 2026. No owner-private beta channel, signing key or trusted Windows publisher is commissioned by this document. The current public pilot may continue its independently reviewed synthetic/offline QA; this plan does not authorize distribution, credentials, migration or expenditure.
 
 ## Preserve identities
 
@@ -16,6 +16,19 @@ Status: plan only, 23 December 2026. No owner-private beta channel, signing key 
 4. Windows: independently establish an approved trusted Authenticode publisher (existing authorized publisher may be considered only after separate scope validation, no assumption or secret reuse). Verify Code Signing EKU, private key availability in protected signer, trusted CA chain and revocation; sign owned application binaries, Setup and uninstaller using SHA256 and trusted timestamp; verify the exact approved signer and OS trust on a clean runner. A missing valid code-signing certificate is a concrete blocker for trusted package/OTA, not an invitation to disable Smart App Control, install arbitrary trust roots, skip signatures or buy a certificate. No cost-free trusted Windows certificate has been verified here. The unsigned QA Setup remains QA-only, not a released installer.
 5. The public pilot's Actions artifacts are *not* owner-private: signed-in users with repository read access can download them. Do not place signed owner test packages in public Actions artifacts or a public release. Use a separately approved owner-private signing/delivery environment with verified audience or direct owner-private file delivery from that environment, carrying exact signed APK/Setup bytes and SHA256 receipt. No new public release, no new private repository/workflow configuration or change of audience is authorized here. Private CI minutes/cost must be checked before invoking any new runner. Do not transfer a persistent signer through the public pilot.
 6. Owner manually installs the first properly signed APK and trusted Setup with ordinary OS approval. Test actual Galaxy and ASUS startup, local drafts/handoff, maintenance visibility and sanitized diagnostic export. Keep the first installation’s stable identities consistent so a later OTA can preserve data. A manual QA install is not an OTA certification; the installer must not prompt to weaken device protections.
+
+## 24 December follow-up: native resume and installed-version visibility
+
+The local draft archive is deliberately still version 1. The next source candidate allows an exact saved draft to be reopened, edited and replaced without creating a duplicate or overwriting other drafts/notes. A failed write leaves the previous archive and typed change available for retry; discarding unsaved text needs confirmation. No remote request, identity, synchronization or code mutation is implied. Maintenance reads actual OS package metadata only when opened; it displays unavailable metadata truthfully and never runs a fake update check. The package source remains 0.1.0+1 pending genuine release qualification; no new beta identity has been published.
+
+### Existing authorized services are not a native feed
+
+- AIVEXUS Web owner-only AI Coder is an appropriate explicit browser handoff: https://aivexus.pages.dev/?view=ai-coder. The native app opens this link without forwarding a draft or tokens. Its reviewed jobs route has owner/authentication checks and a separate, uncommissioned restricted synthetic-pilot credential. It is not a native update endpoint or general dispatch backend: [jobs route](https://github.com/pilialvu75-hue/Ai-orchestrator-riserva/blob/main/functions/api/cantiere/ai-coder/jobs.js).
+- The existing [web private release table](https://github.com/pilialvu75-hue/Ai-orchestrator-riserva/blob/main/scripts/web/sql/012_web_app_private_releases.sql) records owner-scoped web-app generation publication/rollback, not signed Android/Windows binary receipts. No approved binary feed/asset/audience binding for AI Coder is established by that schema.
+- The [Beta Access service](https://github.com/pilialvu75-hue/Beta-access) has application-specific distribution policies and dedicated VoiceBridge OTA code. It is not an authorized AI Coder manifest or credential gateway. Do not copy its app tokens, namespaces or invites or re-enable mandatory approval for the owner's test apps.
+- A manually delivered private file would be a first-install candidate only after app-specific permanent signer/Windows trusted signature, exact byte hashes and verified audience. Existing public pilot QA artifacts cannot satisfy that gate. No new service, storage migration, private repository, signing material, access or cost is authorized by this proposal.
+
+The owner-private update channel remains a separate commissioning task. Once an actual canonical authenticated binary feed is approved, use the original updater's manifest-last/installer path with app-specific signer checks described above, then qualify consecutive on-device upgrades without losing drafts. The release channel stays disabled until that proof exists.
 
 ## Separate owner-authenticated Aggiorna commissioning
 
