@@ -100,6 +100,36 @@ class PreparationReceipt:
     remote_write_allowed: bool = False
 
 
+def validate_preparation(body, *, owner_action, repo, trusted_now):
+    """Validate trusted boundary arguments and return immutable candidate receipt."""
+    # Copy the strict scalar request to avoid mutable-caller TOCTOU.
+    if type(body) is not dict:
+        raise GateError("request schema mismatch")
+    body = body.copy()
+    digest = request_digest(body)
+    if not isinstance(owner_action, VerifiedOwnerAction):
+        raise GateError("verified owner action required")
+    if type(owner_action.principal_id) is not int or owner_action.principal_id != OWNER_ID:
+        raise GateError("owner required")
+    if type(owner_action.repository_id) is not int or owner_action.repository_id != REPOSITORY_ID or owner_action.scope != SCOPE:
+        raise GateError("owner scope mismatch")
+    if owner_action.explicit_confirmation is not True or owner_action.confirmed_digest != digest:
+        raise GateError("explicit matching confirmation required")
+    if type(trusted_now) is not int or type(owner_action.confirmed_at) is not int or not 0 <= trusted_now - owner_action.confirmed_at <= MAX_CONFIRMATION_AGE:
+        raise GateError("confirmation expired or invalid")
+    if not isinstance(repo, TrustedRepository) or repo.repository != REPOSITORY or type(repo.repository_id) is not int or repo.repository_id != REPOSITORY_ID or type(repo.owner_id) is not int or repo.owner_id != OWNER_ID or repo.ref != REF or repo.archived is not False:
+        raise GateError("trusted repository mismatch")
+    if repo.head_sha != body["base_sha"]:
+        raise GateError("stale or mismatched base")
+    return PreparationReceipt(
+        request_id=body["request_id"],
+        repository_id=REPOSITORY_ID,
+        base_sha=body["base_sha"],
+        digest=digest,
+        mode_preference=body["mode"],
+    )
+
+
 class PreparationJournal:
     """Process-local test journal. Does not persist prompts or run any action."""
     def __init__(self):
@@ -107,38 +137,14 @@ class PreparationJournal:
         self._lock = Lock()
 
     def prepare(self, body, *, owner_action, repo, trusted_now):
-        # Copy the strict scalar request to avoid mutable-caller TOCTOU.
-        if type(body) is not dict:
-            raise GateError("request schema mismatch")
-        body = body.copy()
-        digest = request_digest(body)
-        if not isinstance(owner_action, VerifiedOwnerAction):
-            raise GateError("verified owner action required")
-        if type(owner_action.principal_id) is not int or owner_action.principal_id != OWNER_ID:
-            raise GateError("owner required")
-        if type(owner_action.repository_id) is not int or owner_action.repository_id != REPOSITORY_ID or owner_action.scope != SCOPE:
-            raise GateError("owner scope mismatch")
-        if owner_action.explicit_confirmation is not True or owner_action.confirmed_digest != digest:
-            raise GateError("explicit matching confirmation required")
-        if type(trusted_now) is not int or type(owner_action.confirmed_at) is not int or not 0 <= trusted_now - owner_action.confirmed_at <= MAX_CONFIRMATION_AGE:
-            raise GateError("confirmation expired or invalid")
-        if not isinstance(repo, TrustedRepository) or repo.repository != REPOSITORY or type(repo.repository_id) is not int or repo.repository_id != REPOSITORY_ID or type(repo.owner_id) is not int or repo.owner_id != OWNER_ID or repo.ref != REF or repo.archived is not False:
-            raise GateError("trusted repository mismatch")
-        if repo.head_sha != body["base_sha"]:
-            raise GateError("stale or mismatched base")
-        key = (OWNER_ID, REPOSITORY_ID, body["request_id"])
+        receipt = validate_preparation(body, owner_action=owner_action,
+                                       repo=repo, trusted_now=trusted_now)
+        key = (OWNER_ID, REPOSITORY_ID, receipt.request_id)
         with self._lock:
             previous = self._receipts.get(key)
             if previous is not None:
-                if previous.digest != digest:
+                if previous.digest != receipt.digest:
                     raise GateError("request ID already bound")
                 return previous
-            receipt = PreparationReceipt(
-                request_id=body["request_id"],
-                repository_id=REPOSITORY_ID,
-                base_sha=body["base_sha"],
-                digest=digest,
-                mode_preference=body["mode"],
-            )
             self._receipts[key] = receipt
             return receipt

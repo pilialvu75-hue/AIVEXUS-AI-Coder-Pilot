@@ -17,6 +17,25 @@ a preference. No provider, GitHub, HTTP, clipboard, disk or credentials are
 accessed by the fixture. The tests construct synthetic trusted inputs; they do
 not demonstrate real owner identity verification.
 
+## Durable preparation store (offline qualification only)
+
+`tools/aio_durable_preparation.py` implements the preparation-only `prepare()`
+entry point with a SQLite receipt and confirmation transaction. The first
+successful binding survives broker restart; same-ID changed-payload requests
+are rejected even with a freshly valid confirmation. Every replay still needs
+fresh trusted owner context and current repository head. The store records only
+owner/repo/request IDs, SHA, digest, mode and confirmation/acceptance times; no
+raw prompt or credentials. Receipt flags remain false. A configured trusted
+POSIX broker must explicitly provision a stable private 0700 directory under
+an owner-controlled hierarchy (database 0600, no symlink/hardlink). Missing,
+unreadable, malformed selected receipt/schema or rollback state blocks the
+request rather than silently reinitializing. Capacity 10,000 is fail-closed;
+no automatic eviction or reset, so broker operators need a reviewed retention
+policy before production. It is not a distributed journal and cannot guarantee
+exactly-once execution of a remote action. No service is commissioned and no
+external job is dispatched. Offline tests exercise `prepare()` across restart,
+separate process, competing requests and failure cases.
+
 ## Activation prerequisites (not implemented)
 
 1. Establish a commissioned owner-authenticated server route scoped to this
@@ -30,11 +49,12 @@ not demonstrate real owner identity verification.
    timestamp at the server. Fetch current repository metadata and exact
    `refs/heads/main` independently via a scoped, approved GitHub connection.
    An expected head from the client is never proof.
-3. Replace the test journal with a private authenticated durable transaction
-   keyed by owner/repository/request ID. Persist the confirmation receipt in
-   the same transaction, bound to the digest, and ensure replay never causes
-   another job. This fixture is not durable and cannot be deployed as a
-   production dispatcher. Redact raw prompt and credentials from logs.
+3. Commission and integrate the qualified durable receipt store into the
+   owner-authenticated server boundary with a private, persistent directory,
+   trusted clock, recovery/retention policy and explicit deployment checks.
+   No remote dispatch reservation or reconciliation is implemented; any job
+   transition must be separately reviewed and tested for retries and uncertain
+   outcomes. Redact raw prompt and credentials from logs.
 4. Any actual job, PR, model call, helper installation or token permissions
    requires separate reviewed implementation and commissioning. Distinguish
    local preparation from queued/sent/provider-run status. Never use the
