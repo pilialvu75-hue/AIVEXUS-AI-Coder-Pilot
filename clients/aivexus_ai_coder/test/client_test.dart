@@ -8,6 +8,16 @@ class MemoryStorage implements DraftStorage {
   @override Future<String?> read() async => data;
   @override Future<void> write(String value) async {if(fail)throw StateError('fail');data=value;}
 }
+Future<void> revealInChat(WidgetTester tester, Finder item, {bool down = true}) async {
+  // ListView lazily creates offscreen rows. Move the actual outer scrollable
+  // before requesting its element; ensureVisible alone cannot find absent rows.
+  final scrollable = find.descendant(
+    of: find.byType(ListView), matching: find.byType(Scrollable),
+  ).first;
+  await tester.scrollUntilVisible(item, down ? 180 : -180,
+    scrollable: scrollable, maxScrolls: 20);
+  await tester.pumpAndSettle();
+}
 void main(){
   testWidgets('No fake live send; mode persists into draft', (tester) async{
     final storage=MemoryStorage();
@@ -24,6 +34,112 @@ void main(){
     await tester.tap(find.text('Salva bozza locale'));
     await tester.pumpAndSettle();
     expect(DraftBook.decode(storage.data!).drafts.single.mode,Mode.potenza);
+  });
+  for (final size in [const Size(390, 844), const Size(1024, 800)]) {
+    testWidgets('Resume and edit the exact saved draft at $size', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = MemoryStorage()..data = DraftBook([
+        Draft('First saved task', pilot, Mode.risparmio),
+        Draft('Second saved task', 'ADS Kill', Mode.potenza),
+      ], [ExternalNote('ADS Kill', 'Preserve note')]).encode();
+      await tester.pumpWidget(CoderApp(storage: storage));
+      await tester.pumpAndSettle();
+      final resume = find.byTooltip('Riprendi bozza 2');
+      await revealInChat(tester, resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+      await revealInChat(tester, find.byType(TextField), down: false);
+      final composer = tester.widget<TextField>(find.byType(TextField));
+      expect(composer.controller!.text, 'Second saved task');
+      final targetMenu = find.byType(DropdownButton<String>);
+      await revealInChat(tester, targetMenu, down: false);
+      expect(tester.widget<DropdownButton<String>>(targetMenu).value, 'ADS Kill');
+      final modeChip = find.widgetWithText(ChoiceChip, 'Potenza');
+      await revealInChat(tester, modeChip);
+      expect(tester.widget<ChoiceChip>(modeChip).selected, isTrue);
+      await revealInChat(tester, find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Updated second task');
+      await revealInChat(tester, find.text('Salva modifiche bozza'));
+      await tester.tap(find.text('Salva modifiche bozza'));
+      await tester.pumpAndSettle();
+      final stored = DraftBook.decode(storage.data!);
+      expect(stored.drafts.length, 2);
+      expect(stored.drafts.first.prompt, 'First saved task');
+      expect(stored.drafts.last.prompt, 'Updated second task');
+      expect(stored.drafts.last.target, 'ADS Kill');
+      expect(stored.drafts.last.mode, Mode.potenza);
+      expect(stored.notes.single.text, 'Preserve note');
+      await revealInChat(tester, find.widgetWithText(FilledButton,'Invia (non collegato)'), down: false);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Invia (non collegato)')).onPressed,isNull);
+      // Reopen from the stored archive rather than retaining in-memory history.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(CoderApp(storage: storage));
+      await tester.pumpAndSettle();
+      await revealInChat(tester, find.byTooltip('Riprendi bozza 2'));
+      await tester.tap(find.byTooltip('Riprendi bozza 2'));
+      await tester.pumpAndSettle();
+      await revealInChat(tester, find.byType(TextField), down: false);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Updated second task');
+    });
+  }
+  testWidgets('A save failure keeps the old archive and unsaved change available for retry', (tester) async {
+    final stored = DraftBook([Draft('Original draft', pilot, Mode.risparmio)]).encode();
+    final storage = MemoryStorage()..data = stored;
+    await tester.pumpWidget(CoderApp(storage: storage));
+    await tester.pumpAndSettle();
+    await revealInChat(tester, find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    await revealInChat(tester, find.byType(TextField), down: false);
+    await tester.enterText(find.byType(TextField), 'Unsaved change');
+    storage.fail = true;
+    await revealInChat(tester, find.text('Salva modifiche bozza'));
+    await tester.tap(find.text('Salva modifiche bozza'));
+    await tester.pumpAndSettle();
+    expect(storage.data, stored);
+    await revealInChat(tester, find.byType(TextField), down: false);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Unsaved change');
+    await revealInChat(tester, find.textContaining('Salvataggio non riuscito'));
+    expect(find.textContaining('Salvataggio non riuscito'), findsOneWidget);
+    storage.fail = false;
+    await revealInChat(tester, find.text('Salva modifiche bozza'));
+    await tester.tap(find.text('Salva modifiche bozza'));
+    await tester.pumpAndSettle();
+    expect(DraftBook.decode(storage.data!).drafts.single.prompt, 'Unsaved change');
+  });
+  testWidgets('Opening or cancelling a draft cannot silently discard typed text', (tester) async {
+    final stored = DraftBook([Draft('Saved draft', pilot, Mode.risparmio)]).encode();
+    final storage = MemoryStorage()..data = stored;
+    await tester.pumpWidget(CoderApp(storage: storage));
+    await tester.pumpAndSettle();
+    await revealInChat(tester, find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'Unsaved new text');
+    await revealInChat(tester, find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scartare il testo non salvato?'), findsOneWidget);
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    await revealInChat(tester, find.byType(TextField), down: false);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Unsaved new text');
+    expect(storage.data, stored);
+    await revealInChat(tester, find.byTooltip('Riprendi bozza 1'));
+    await tester.tap(find.byTooltip('Riprendi bozza 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarta modifiche'));
+    await tester.pumpAndSettle();
+    await revealInChat(tester, find.byType(TextField), down: false);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Saved draft');
+    await tester.enterText(find.byType(TextField), 'Unsaved edit');
+    await revealInChat(tester, find.text('Annulla modifica'));
+    await tester.tap(find.text('Annulla modifica'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scarta modifiche'));
+    await tester.pumpAndSettle();
+    expect(storage.data, stored);
+    await revealInChat(tester, find.byType(TextField), down: false);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
   });
   testWidgets('Corrupt archive stays untouched', (tester) async{
     final storage=MemoryStorage()..data='broken';
@@ -45,6 +161,7 @@ void main(){
     await tester.tap(find.text('Lavori'));
     await tester.pumpAndSettle();
     expect(find.text('Lavori e verifiche'),findsOneWidget);
+    expect(find.text('Apri AI Coder Web (accesso proprietario)'),findsOneWidget);
   });
   for(final size in [const Size(390, 844), const Size(1024, 800)]) {
     testWidgets('Maintenance route in the native shell at $size', (tester) async {

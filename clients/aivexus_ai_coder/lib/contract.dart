@@ -37,6 +37,13 @@ class DraftBook {
     if (drafts.length > 10 || notes.length > 10) throw const FormatException('Limit reached');
   }
   DraftBook append(Draft d) => DraftBook([...drafts,d], notes);
+  /// Replace exactly one saved draft without changing archive format, order,
+  /// capacity, other drafts, or the independent external note archive.
+  DraftBook replace(int i, Draft d) {
+    final updated = [...drafts];
+    updated[i] = d;
+    return DraftBook(updated, notes);
+  }
   DraftBook remove(int i) => DraftBook([...drafts]..removeAt(i), notes);
   DraftBook appendNote(ExternalNote note) => DraftBook(drafts,[...notes,note]);
   DraftBook removeNote(int i) => DraftBook(drafts,[...notes]..removeAt(i));

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:aivexus_ai_coder_maintenance/coder_release_policy.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
 import 'package:aivexus_original_diagnostics/core/runtime/inference/runtime_event_log.dart';
 import 'package:aivexus_original_updater/aivexus_original_updater.dart';
 import 'package:flutter/material.dart';
@@ -136,6 +137,34 @@ void main() {
       PathProviderPlatform.instance = previous;
       await directory.delete(recursive: true);
     }
+  });
+
+  testWidgets('shows only installed native version metadata, no online check', (tester) async {
+    var nativeReads = 0;
+    await tester.pumpWidget(MaterialApp(home: CoderMaintenancePage(
+      diagnostics: CoderLocalDiagnostics(),
+      readInstalledVersion: () async {
+        nativeReads++;
+        return const CoderInstalledVersion('0.1.0', '1');
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(nativeReads, 1);
+    expect(find.text('Versione installata: 0.1.0+1'), findsOneWidget);
+    expect(find.textContaining('Nessuna verifica online effettuata'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,
+      'Controlla aggiornamenti')).onPressed, isNull);
+  });
+
+  testWidgets('unknown installed metadata is shown honestly, not a fake version',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(home: CoderMaintenancePage(
+      diagnostics: CoderLocalDiagnostics(),
+      readInstalledVersion: () async => throw StateError('unavailable'),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Versione installata non disponibile'), findsOneWidget);
+    expect(find.textContaining('Nessuna verifica online effettuata'), findsOneWidget);
   });
 
   testWidgets('maintenance route does not fake an online update', (tester) async {
