@@ -52,8 +52,13 @@ void main(){
       await revealInChat(tester, find.byType(TextField), down: false);
       final composer = tester.widget<TextField>(find.byType(TextField));
       expect(composer.controller!.text, 'Second saved task');
-      expect(tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).value, 'ADS Kill');
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Potenza')).selected, isTrue);
+      final targetMenu = find.byType(DropdownButton<String>);
+      await revealInChat(tester, targetMenu, down: false);
+      expect(tester.widget<DropdownButton<String>>(targetMenu).value, 'ADS Kill');
+      final modeChip = find.widgetWithText(ChoiceChip, 'Potenza');
+      await revealInChat(tester, modeChip);
+      expect(tester.widget<ChoiceChip>(modeChip).selected, isTrue);
+      await revealInChat(tester, find.byType(TextField));
       await tester.enterText(find.byType(TextField), 'Updated second task');
       await revealInChat(tester, find.text('Salva modifiche bozza'));
       await tester.tap(find.text('Salva modifiche bozza'));
