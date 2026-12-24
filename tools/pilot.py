@@ -40,6 +40,36 @@ def authorize(event):
         raise ValueError("unapproved pilot command")
     return "Correggi add affinché restituisca la somma di a e b."
 
+def event_provenance(event, env):
+    """Fixed public receipt fields from GitHub event/runtime, never model text."""
+    authorize(event)
+    issue, comment = event["issue"], event["comment"]
+    for value in (issue.get("number"), comment.get("id")):
+        if type(value) is not int or not 1 <= value <= 2**63 - 1:
+            raise ValueError("invalid GitHub issue/comment identity")
+    run_id = env.get("GITHUB_RUN_ID")
+    run_attempt = env.get("GITHUB_RUN_ATTEMPT")
+    if any(type(value) is not str or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
+           for value in (run_id, run_attempt)):
+        raise ValueError("invalid GitHub run identity")
+    return {
+        "issue_number": issue["number"],
+        "comment_id": comment["id"],
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "mode": PILOT_COMMANDS[comment["body"].strip()].value,
+    }
+
+def verify_provenance(proposal, event, env):
+    """Reject copied/stale artifacts from another comment, mode, run or attempt."""
+    expected = event_provenance(event, env)
+    actual = proposal.get("provenance")
+    if (proposal.get("base") != env.get("BASE_SHA") or
+            type(actual) is not dict or set(actual) != set(expected) or
+            any(type(actual[key]) is not type(value) or actual[key] != value
+                for key, value in expected.items())):
+        raise ValueError("proposal provenance mismatch")
+
 def validate_source(source):
     if not isinstance(source, str) or not 0 < len(source) <= 2000:
         raise ValueError("invalid source length")
@@ -80,6 +110,7 @@ def generate(event, base, env):
     command = authorize(event)
     if not re.fullmatch(r"[a-f0-9]{40}", base):
         raise ValueError("invalid base")
+    provenance = event_provenance(event, env)
     source = validate_source((ROOT / TARGET).read_text(encoding="utf-8"))
     mode = PILOT_COMMANDS[event["comment"]["body"].strip()]
     print("PILOT_ROUTING_MODE", mode.value)
@@ -88,13 +119,14 @@ def generate(event, base, env):
     if proposal["content"] == source:
         raise ValueError("no correction")
     proposal["base"] = base
+    proposal["provenance"] = provenance
     return proposal
 
 def read_proposal(path):
     if path.stat().st_size > 10000:
         raise ValueError("oversized proposal")
     obj = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    if type(obj) is not dict or set(obj) != {"path", "content", "base"}:
+    if type(obj) is not dict or set(obj) != {"path", "content", "base", "provenance"}:
         raise ValueError("invalid proposal")
     if not re.fullmatch(r"[a-f0-9]{40}", obj["base"]):
         raise ValueError("wrong base")
@@ -119,8 +151,8 @@ def main():
         result.write_text(json.dumps(obj), encoding="utf-8")
     elif mode in ("verify", "apply"):
         proposal = read_proposal(result)
-        if proposal["base"] != os.environ["BASE_SHA"]:
-            raise ValueError("base changed")
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        verify_provenance(proposal, event, os.environ)
         verify(proposal)
         if mode == "apply":
             target = ROOT / TARGET
