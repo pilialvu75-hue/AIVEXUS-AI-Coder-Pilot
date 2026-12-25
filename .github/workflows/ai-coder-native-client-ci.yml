@@ -1,5 +1,6 @@
 name: Native AI Coder client
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - clients/aivexus_ai_coder/**
@@ -12,11 +13,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Test unsigned Android qualification guards on this OS
-        run: python clients/aivexus_ai_coder/tool/test_qualify_android_unsigned.py
+        run: |
+          python clients/aivexus_ai_coder/tool/test_qualify_android_unsigned.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python clients/aivexus_ai_coder/tool/test_sign_android_owner_private.py
+        shell: pwsh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         if: runner.os == 'Linux'
         with:
@@ -67,6 +76,11 @@ jobs:
           Copy-Item clients/aivexus_ai_coder/installer native/installer -Recurse
           python clients/aivexus_ai_coder/tool/prepare_native.py native
           if ($LASTEXITCODE -ne 0) { throw 'Native metadata preparation failed' }
+          $version = ((Select-String '^version: ' native/pubspec.yaml).Line -replace '^version: ', '').Trim()
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?\+[1-9][0-9]*$') { throw 'Unexpected app version' }
+          $name = $version.Split('+')[0]
+          "CODER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CODER_SETUP_NAME=AIVEXUS-AI-Coder-$name-x64-Setup.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Enable Windows Git long paths for pinned Library dependency
         if: runner.os == 'Windows'
         run: git config --global core.longpaths true
@@ -116,22 +130,51 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
-          ./installer/smoke.ps1 -SetupPath installer/output/AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe
+          ./installer/smoke.ps1 -SetupPath (Join-Path installer/output $env:CODER_SETUP_NAME) -ExpectedVersion $env:CODER_VERSION
       - name: Stage unsigned QA artifact only with committed lock
         if: runner.os == 'Windows' && hashFiles('clients/aivexus_ai_coder/pubspec.lock') != ''
         working-directory: native
         shell: pwsh
         run: |
-          $exe = 'installer/output/AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe'
+          $exe = Join-Path installer/output $env:CODER_SETUP_NAME
+          $setupVersion = (Get-Item -LiteralPath $exe).VersionInfo
+          $parts = $env:CODER_VERSION.Split('+')
+          $base = $parts[0].Split('-')[0]
+          $expected = "$base.$($parts[1])"
+          $actual = "$($setupVersion.FileMajorPart).$($setupVersion.FileMinorPart).$($setupVersion.FileBuildPart).$($setupVersion.FilePrivatePart)"
+          if ($actual -ne $expected) { throw 'Native Setup numeric version mismatch' }
+          $notices = 'build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z'
+          if (!(Test-Path -LiteralPath $notices) -or (Get-Item -LiteralPath $notices).Length -le 0) { throw 'Flutter dependency notices missing' }
           $signature = (Get-AuthenticodeSignature $exe).Status
           if ($signature -ne 'NotSigned') { throw "Unexpected signature status: $signature" }
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  AIVEXUS-AI-Coder-0.1.0-x64-Setup.exe" | Set-Content installer/output/SHA256SUMS.txt -Encoding utf8
-          "UNSIGNED CI QA ARTIFACT - NOT A RELEASE; commit $env:GITHUB_SHA; successful setup, launch, reinstall and uninstall on an isolated GitHub Windows runner." | Set-Content installer/output/QA-ONLY.txt -Encoding utf8
+          "$hash  $env:CODER_SETUP_NAME" | Set-Content installer/output/SHA256SUMS.txt -Encoding utf8
+          "UNSIGNED CI QA ARTIFACT - NOT A RELEASE; commit $((git rev-parse HEAD).Trim()); version $env:CODER_VERSION; successful setup, launch, reinstall and uninstall on an isolated GitHub Windows runner." | Set-Content installer/output/QA-ONLY.txt -Encoding utf8
+          $receipt = @{
+            schema = 'aivexus-ai-coder.windows-unsigned-staging.v1'
+            source_commit = (git rev-parse HEAD).Trim()
+            version = $env:CODER_VERSION
+            file_version = $actual
+            asset_name = $env:CODER_SETUP_NAME
+            sha256 = $hash
+            size_bytes = (Get-Item -LiteralPath $exe).Length
+            signing = 'unsigned_verified'
+            release_authorized = $false
+            native_smoke = 'clean_install_launch_reinstall_uninstall'
+            notices_sha256 = (Get-FileHash -LiteralPath $notices -Algorithm SHA256).Hash.ToLowerInvariant()
+            lock_sha256 = (Get-FileHash pubspec.lock -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          $receipt | ConvertTo-Json | Set-Content installer/output/staging-receipt.json -Encoding utf8
+          Copy-Item -LiteralPath $notices installer/output/NOTICES.Z
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows' && hashFiles('clients/aivexus_ai_coder/pubspec.lock') != ''
         with:
-          name: AIVEXUS-AI-Coder-Windows-0.1.0-UNSIGNED-QA-ONLY
-          path: native/installer/output/*
+          name: AIVEXUS-AI-Coder-Windows-UNSIGNED-QA-ONLY-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            native/installer/output/${{ env.CODER_SETUP_NAME }}
+            native/installer/output/SHA256SUMS.txt
+            native/installer/output/QA-ONLY.txt
+            native/installer/output/staging-receipt.json
+            native/installer/output/NOTICES.Z
           if-no-files-found: error
           retention-days: 7

@@ -50,6 +50,11 @@ class PrivateSignerGuards(unittest.TestCase):
             "version_name": "0.1.0", "version_code": 1, "sha256": "c" * 64,
         }
         self.assertEqual(signer.prior_version(prior, CERT, "0.1.1+2"), "0.1.0+1")
+        self.assertEqual(signer.prior_version(prior, CERT, "0.1.1-beta.1+2"), "0.1.0+1")
+        beta = dict(prior, version="0.1.1-beta.1+2", version_name="0.1.1-beta.1", version_code=2)
+        self.assertEqual(signer.prior_version(beta, CERT, "0.1.1-beta.2+3"), "0.1.1-beta.1+2")
+        with self.assertRaises(ValueError):
+            signer.prior_version(dict(beta, version_name="0.1.1"), CERT, "0.1.1+3")
         for cert, version in ((OTHER, "0.1.1+2"), (CERT, "0.1.0+1"), (CERT, "0.0.9+2")):
             with self.assertRaises(ValueError):
                 signer.prior_version(prior, cert, version)

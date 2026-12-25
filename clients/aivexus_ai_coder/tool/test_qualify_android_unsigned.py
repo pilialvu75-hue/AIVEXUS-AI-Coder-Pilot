@@ -105,6 +105,34 @@ class AndroidUnsignedQualificationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tool.version_gate(candidate, prior)
 
+    def test_public_beta_version_and_receipt(self):
+        candidate = "0.1.1-beta.1+2"
+        self.assertEqual(tool.version_gate(candidate, "0.1.0+1"), "monotonic_metadata_verified")
+        self.assertEqual(tool.version_gate("0.1.1-beta.2+3", candidate), "monotonic_metadata_verified")
+        self.assertEqual(tool.version_gate("0.1.1+3", candidate), "monotonic_metadata_verified")
+        for value, prior in (
+            ("0.1.1-beta.0+2", None), ("0.1.1-beta.01+2", None),
+            ("0.1.1-rc.1+2", None), ("0.1.1+02", None),
+            ("0.1.1-beta.1+3", "0.1.1-beta.2+2"),
+            ("0.1.1-beta.1+3", "0.1.1+2"),
+            ("0.1.1-beta.2+2", candidate),
+        ):
+            with self.assertRaises(ValueError):
+                tool.version_gate(value, prior)
+        badge = BADGING.replace("versionCode='1'", "versionCode='2'").replace(
+            "versionName='0.1.0'", "versionName='0.1.1-beta.1'")
+        self.assertEqual(tool.verify_badging(badge, candidate)["version_name"], "0.1.1-beta.1")
+        with self.assertRaises(ValueError):
+            tool.verify_badging(badge.replace("-beta.1", ""), candidate)
+        apk = self.root / "app-release.apk"
+        make_apk(apk)
+        data = dict(receipt(apk), version=candidate, version_name="0.1.1-beta.1", version_code=2)
+        tool.verify_signer_input(apk, data, expected_commit="a"*40,
+                                 expected_version=candidate, verified_prior=None)
+        with self.assertRaises(ValueError):
+            tool.verify_signer_input(apk, dict(data, version_name="0.1.1"), expected_commit="a"*40,
+                                     expected_version=candidate, verified_prior=None)
+
     def test_exact_badging_and_debug_rejection(self):
         self.assertEqual(tool.verify_badging(BADGING, "0.1.0+1")["version_code"], 1)
         for text in (

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$SetupPath)
+param([Parameter(Mandatory)][string]$SetupPath, [string]$ExpectedVersion)
 $ErrorActionPreference = 'Stop'
 $setup = (Resolve-Path -LiteralPath $SetupPath).Path
 $dir = Join-Path $env:RUNNER_TEMP ('ai-coder-install-' + [Guid]::NewGuid().ToString('N'))
@@ -12,8 +12,20 @@ $uninstaller = Join-Path $dir 'unins000.exe'
 function Install-Client {
   $process = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon',('/DIR="' + $dir + '"'),('/LOG="' + $installLog + '"')) -PassThru -Wait
   if ($process.ExitCode -ne 0) { throw "Setup failed: $($process.ExitCode)" }
-  foreach ($file in @('aivexus_ai_coder.exe','flutter_windows.dll','data/flutter_assets/AssetManifest.bin','unins000.exe')) {
+  foreach ($file in @('aivexus_ai_coder.exe','flutter_windows.dll','data/flutter_assets/AssetManifest.bin','data/flutter_assets/NOTICES.Z','unins000.exe')) {
     if (!(Test-Path (Join-Path $dir $file))) { throw "Missing installed file: $file" }
+  }
+  if ($ExpectedVersion) {
+    $parts = $ExpectedVersion.Split('+')
+    $base = $parts[0].Split('-')[0]
+    $expected = "$base.$($parts[1])"
+    $info = (Get-Item -LiteralPath $exe).VersionInfo
+    $numeric = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
+    if ($numeric -ne $expected) { throw 'Installed client numeric version mismatch' }
+    # package_info_plus 10.2.2 reads ProductVersion and splits on '+';
+    # the numeric resource alone cannot establish prerelease/build identity.
+    if ($info.ProductVersion -cne $ExpectedVersion) { throw 'Installed client ProductVersion mismatch' }
+    Write-Host "Installed version resource: $numeric; product version: $($info.ProductVersion)"
   }
   if (!(Test-Path $shortcut)) { throw 'Desktop shortcut missing' }
   $shell = New-Object -ComObject WScript.Shell

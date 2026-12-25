@@ -1,9 +1,9 @@
 [Setup]
 AppId={{196F552C-AD0D-42C5-9D10-3464E08E9C0B}
 AppName=AIVEXUS AI Coder
-AppVersion=0.1.0
+AppVersion=0.1.1-beta.1
 AppPublisher=AIVEXUS
-VersionInfoVersion=0.1.0.1
+VersionInfoVersion=0.1.1.2
 VersionInfoProductName=AIVEXUS AI Coder
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\aivexus_ai_coder.exe
@@ -13,7 +13,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=AIVEXUS-AI-Coder-0.1.0-x64-Setup
+OutputBaseFilename=AIVEXUS-AI-Coder-0.1.1-beta.1-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
