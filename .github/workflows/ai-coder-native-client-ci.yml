@@ -145,9 +145,9 @@ jobs:
           $appId = '196F552C-AD0D-42C5-9D10-3464E08E9C0B'
           Write-Host ('SETUP_PE ' + (@{product=$setup.ProductName;description=$setup.FileDescription;version=$setup.ProductVersion}|ConvertTo-Json -Compress))
           Write-Host ('APP_PE ' + (@{product=$app.ProductName;description=$app.FileDescription;version=$app.ProductVersion}|ConvertTo-Json -Compress))
-          if ($setup.ProductName -cne 'AIVEXUS AI Coder' -or
-              $setup.FileDescription -cne "AIVEXUS AI Coder Setup [AppId=$appId]" -or
-              $setup.ProductVersion -cne $env:CODER_VERSION -or
+          if ($setup.ProductName.TrimEnd([char]' ') -cne 'AIVEXUS AI Coder' -or
+              $setup.FileDescription.TrimEnd([char]' ') -cne "AIVEXUS Coder Setup $appId" -or
+              $setup.ProductVersion.TrimEnd([char]' ') -cne $env:CODER_VERSION -or
               $app.ProductName -cne 'AIVEXUS AI Coder' -or
               $app.FileDescription -cne "AIVEXUS AI Coder [AppId=$appId]" -or
               $app.ProductVersion -cne $env:CODER_VERSION) {

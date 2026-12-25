@@ -66,6 +66,10 @@ void main(){
     expect(installed?.version,'0.1.0');
     expect(installed?.build,1);
     expect(await port.launch(setup),isFalse);
+    // Inno pads fixed-width PE text fields; the full identity remains exact.
+    setupProof=WindowsPeProof(signer:signer,product:'AIVEXUS AI Coder   ',
+      description:'${CoderWindowsNativeUpdatePort.setupDescription}  ',
+      productVersion:'0.1.1-beta.1+2   ',major:0,minor:1,patch:1,build:2);
     final candidate=await port.inspect(setup);
     expect(candidate?.version,'0.1.1-beta.1');
     expect(candidate?.build,2);
@@ -79,6 +83,7 @@ void main(){
     for(final value in <WindowsPeProof?>[
       null,proof(setup:true,fingerprint:'b'*64),
       proof(setup:true,desc:'Other product'),
+      proof(setup:true,desc:CoderWindowsNativeUpdatePort.setupDescription.substring(0,40)),
       proof(setup:true,productVersion:'0.1.1-beta.1+3'),
       proof(setup:true,build:3)
     ]){

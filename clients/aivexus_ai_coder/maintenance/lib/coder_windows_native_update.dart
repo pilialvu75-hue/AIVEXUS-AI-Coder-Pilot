@@ -108,7 +108,9 @@ class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort {
   static const product='AIVEXUS AI Coder';
   static const target='196F552C-AD0D-42C5-9D10-3464E08E9C0B';
   static const appDescription='$product [AppId=$target]';
-  static const setupDescription='$product Setup [AppId=$target]';
+  // Inno version resources are fixed-width (60 chars); use the full
+  // GUID in a short marker and ignore trailing ASCII padding only.
+  static const setupDescription='AIVEXUS Coder Setup $target';
   ({String path,String digest,CoderNativeIdentity identity})? _verified;
 
   Future<bool> _regular(File file)async=>
@@ -125,12 +127,14 @@ class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort {
     try{
       if(!await _regular(file))return null;
       final proof=await _reader(file);
-      if(proof==null||proof.signer!=config.signerSha256||proof.product!=product||
-        proof.description!=(setup?setupDescription:appDescription))return null;
+      if(proof==null||proof.signer!=config.signerSha256)return null;
+      String text(String value)=>setup?value.replaceFirst(RegExp(r' +$'),''):value;
+      if(text(proof.product)!=product||text(proof.description)!=(setup?setupDescription:appDescription))return null;
+      final productVersion=text(proof.productVersion);
       final match=RegExp(r'^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-beta\.\d{1,4})?\+([1-9]\d{0,4})$')
-        .firstMatch(proof.productVersion);
-      if(match==null||match.end!=proof.productVersion.length)return null;
-      final version=proof.productVersion.substring(0,proof.productVersion.lastIndexOf('+'));
+        .firstMatch(productVersion);
+      if(match==null||match.end!=productVersion.length)return null;
+      final version=productVersion.substring(0,productVersion.lastIndexOf('+'));
       final build=int.parse(match.group(4)!);
       if(build>65535||proof.major!=int.parse(match.group(1)!)||
         proof.minor!=int.parse(match.group(2)!)||proof.patch!=int.parse(match.group(3)!)||

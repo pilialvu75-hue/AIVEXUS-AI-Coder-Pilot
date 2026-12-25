@@ -6,7 +6,7 @@ AppPublisher=AIVEXUS
 VersionInfoVersion=0.1.1.2
 VersionInfoProductName=AIVEXUS AI Coder
 VersionInfoProductTextVersion=0.1.1-beta.1+2
-VersionInfoDescription=AIVEXUS AI Coder Setup [AppId=196F552C-AD0D-42C5-9D10-3464E08E9C0B]
+VersionInfoDescription=AIVEXUS Coder Setup 196F552C-AD0D-42C5-9D10-3464E08E9C0B
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\aivexus_ai_coder.exe
 DefaultDirName={localappdata}\Programs\AIVEXUS AI Coder

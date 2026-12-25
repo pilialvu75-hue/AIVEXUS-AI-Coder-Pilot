@@ -85,7 +85,7 @@ expected = {
     "AppVersion": name,
     "VersionInfoVersion": ".".join(map(str, (*semantic[:3], build))),
     "VersionInfoProductTextVersion": version,
-    "VersionInfoDescription": f"AIVEXUS AI Coder Setup [AppId={app_id}]",
+    "VersionInfoDescription": f"AIVEXUS Coder Setup {app_id}",
     "VersionInfoProductName": "AIVEXUS AI Coder",
     "OutputBaseFilename": f"AIVEXUS-AI-Coder-{name}-x64-Setup",
 }
