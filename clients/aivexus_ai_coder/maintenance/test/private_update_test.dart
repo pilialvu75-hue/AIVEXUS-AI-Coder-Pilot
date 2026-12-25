@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_private_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_private_http_feed.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_release_policy.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
@@ -69,7 +70,7 @@ void main(){
     late Native native;
     late CoderPrivateUpdateSession session;
     setUp(() async{
-      directory=await Directory.systemTemp.createTemp('coder-update-test-');
+      directory=Directory(await (await Directory.systemTemp.createTemp('coder-update-test-')).resolveSymbolicLinks());
       final config=CoderPrivateFeedConfig(origin:Uri.parse('https://owner.example.invalid'),
         platform:platform,signerSha256:signer);
       final file=File('${directory.path}/${platform==CoderPlatform.android
@@ -82,8 +83,25 @@ void main(){
     tearDown(() async {await directory.delete(recursive:true);});
 
     testWidgets('$platform Settings checks explicitly and asks before native installation', (tester) async{
+      // Exercise the real transport/staging implementation through Settings;
+      // only the network response and actual native package proof are fixtures.
+      final http=CoderPrivateHttpFeed(config:feed.config,privateStagingRoot:directory,
+        ownerToken:() async=>'synthetic-owner-only-fixture',
+        get:(uri,headers) async{
+          expect(headers[HttpHeaders.authorizationHeader],'Bearer synthetic-owner-only-fixture');
+          if(uri==feed.config.manifestUri){
+            final body=utf8.encode(await feed.readManifest(uri,maximumBytes:8192));
+            return CoderHttpResponse(status:200,contentType:'application/json',
+              contentLength:body.length,contentEncoding:null,body:Stream.value(body),close:(){});
+          }
+          final local=await feed.download(uri,exactName:feed.file.uri.pathSegments.last,
+            maximumBytes:65536);
+          return CoderHttpResponse(status:200,contentType:'application/octet-stream',
+            contentLength:65536,contentEncoding:null,body:local.openRead(),close:(){});
+        });
+      final realSession=CoderPrivateUpdateSession(config:feed.config,feed:http,native:native);
       await tester.pumpWidget(MaterialApp(home:CoderMaintenancePage(
-        diagnostics:CoderLocalDiagnostics(),updateSession:session,
+        diagnostics:CoderLocalDiagnostics(),updateSession:realSession,
         readInstalledVersion:() async=>installed)));
       await tester.pumpAndSettle();
       expect(feed.reads,0);
