@@ -53,7 +53,7 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
     if(session==null||receipt==null||_updateBusy)return;
     final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('Scaricare e installare l’aggiornamento?'),
-      content:Text('Versione ${receipt.manifest.version}+${receipt.manifest.versionCode}. Il sistema operativo deve confermare l’installazione. Salva prima eventuali bozze aperte.'),
+      content:Text('Versione ${receipt.version}+${receipt.manifest.versionCode}. Il sistema operativo deve confermare l’installazione. Salva prima eventuali bozze aperte.'),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),
         TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Scarica e installa')),

@@ -60,10 +60,10 @@ bool _commit(String text)=>_exact(RegExp(r'^[a-f0-9]{40}$'),text);
 enum PrivateUpdateState { unavailable,current,stale,candidate,invalid,launchRequested }
 
 class CoderPrivateReceipt {
-  const CoderPrivateReceipt._(this.manifest,this.sourceCommit,this.name,
+  const CoderPrivateReceipt._(this.manifest,this.version,this.sourceCommit,this.name,
     this.url,this.size,this.sha256);
   final UpdateManifest manifest;
-  final String sourceCommit,name,sha256;
+  final String version,sourceCommit,name,sha256;
   final Uri url;
   final int size;
 }
@@ -105,7 +105,7 @@ class CoderPrivateUpdateSession {
       if(decoded.keys.toSet().difference(fields).isNotEmpty||
         fields.difference(decoded.keys.toSet()).isNotEmpty||
         RegExp(r'"(?:[^"\\]|\\.)*"\s*:').allMatches(text).length!=fields.length||
-        decoded['schema']!=1||decoded['repository']!=CoderPrivateFeedConfig.repository||
+        decoded['schema'] is! int||decoded['schema']!=1||decoded['repository']!=CoderPrivateFeedConfig.repository||
         decoded['target']!=config.target||decoded['platform']!=config.platform.name||
         decoded['source_commit'] is! String||!_commit(decoded['source_commit'] as String)||
         decoded['signer_sha256']!=config.signerSha256||
@@ -123,7 +123,7 @@ class CoderPrivateUpdateSession {
       if(result.state==CoderUpdateState.current)return PrivateUpdateState.current;
       if(result.state==CoderUpdateState.stale)return PrivateUpdateState.stale;
       if(result.state!=CoderUpdateState.candidate)return PrivateUpdateState.invalid;
-      _candidate=CoderPrivateReceipt._(result.manifest!,decoded['source_commit'] as String,
+      _candidate=CoderPrivateReceipt._(result.manifest!,decoded['version'] as String,decoded['source_commit'] as String,
         decoded['asset_name'] as String,Uri.parse(decoded['asset_url'] as String),
         decoded['asset_size'] as int,decoded['asset_sha256'] as String);
       return PrivateUpdateState.candidate;
@@ -153,7 +153,7 @@ class CoderPrivateUpdateSession {
         !_matches(await native.installed(),installed.version,build))return PrivateUpdateState.unavailable;
       final file=await feed.download(receipt.url,exactName:receipt.name,maximumBytes:receipt.size);
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
-      if(!_matches(await native.inspect(file),receipt.manifest.version,
+      if(!_matches(await native.inspect(file),receipt.version,
         receipt.manifest.versionCode!))return PrivateUpdateState.invalid;
       // Re-read bytes after verification. Actual launch port must atomically
       // retain trusted staging and repeat OS signature/native package checks.
