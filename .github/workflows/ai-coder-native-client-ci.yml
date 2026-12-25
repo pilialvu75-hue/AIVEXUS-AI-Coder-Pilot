@@ -143,6 +143,8 @@ jobs:
           $setup = (Get-Item -LiteralPath $env:AIVEXUS_CODER_QA_SETUP).VersionInfo
           $app = (Get-Item -LiteralPath $env:AIVEXUS_CODER_QA_APP).VersionInfo
           $appId = '196F552C-AD0D-42C5-9D10-3464E08E9C0B'
+          Write-Host ('SETUP_PE ' + (@{product=$setup.ProductName;description=$setup.FileDescription;version=$setup.ProductVersion}|ConvertTo-Json -Compress))
+          Write-Host ('APP_PE ' + (@{product=$app.ProductName;description=$app.FileDescription;version=$app.ProductVersion}|ConvertTo-Json -Compress))
           if ($setup.ProductName -cne 'AIVEXUS AI Coder' -or
               $setup.FileDescription -cne "AIVEXUS AI Coder Setup [AppId=$appId]" -or
               $setup.ProductVersion -cne $env:CODER_VERSION -or
