@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -47,7 +46,6 @@ class Native implements CoderNativeUpdatePort {
   Native(this.config);
   final CoderPrivateFeedConfig config;
   int launches=0,inspections=0;
-  final launched=Completer<void>();
   String? wrongSigner,wrongTarget;
   bool trust=true,launchWorks=true,installedTrusted=true;
   @override Future<CoderNativeIdentity?> installed() async =>
@@ -60,7 +58,6 @@ class Native implements CoderNativeUpdatePort {
   }
   @override Future<bool> launch(File exactFile) async {
     launches++;
-    if(!launched.isCompleted)launched.complete();
     return launchWorks;
   }
 }
@@ -103,11 +100,16 @@ void main(){
       expect(native.launches,0);
       await tester.tap(update);
       await tester.pumpAndSettle();
-      // Real file I/O must run outside the fake widget clock.
-      await tester.runAsync(() async{
-        await tester.tap(find.text('Scarica e installa'));
-        await native.launched.future.timeout(const Duration(seconds:5));
-      });
+      // Dialog completion and UI continuations run on the fake clock but
+      // file reads run on the real I/O loop. Alternate the two clocks; the
+      // test waits for terminal state, not for a timing assumption.
+      await tester.tap(find.text('Scarica e installa'));
+      final terminal=find.textContaining('versione non ancora verificata');
+      for(var i=0;i<200 && terminal.evaluate().isEmpty;i++){
+        await tester.pump(const Duration(milliseconds:20));
+        await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+      }
+      expect(terminal,findsOneWidget);
       await tester.pumpAndSettle();
       expect(feed.downloads,1);
       expect(native.inspections,1);
