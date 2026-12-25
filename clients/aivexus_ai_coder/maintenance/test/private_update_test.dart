@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_private_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_release_policy.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
+
+final signer='a'*64;
+const installed=CoderInstalledVersion('0.1.0','1');
+class Feed implements CoderPrivateFeed {
+  Feed(this.config,this.file);
+  final CoderPrivateFeedConfig config;
+  final File file;
+  int reads=0,downloads=0;
+  bool unavailable=false;
+  Map<String,Object?> overrides={};
+  @override Future<String> readManifest(Uri uri,{required int maximumBytes}) async{
+    reads++;
+    expect(uri,config.manifestUri);
+    expect(maximumBytes,8192);
+    if(unavailable)throw const FileSystemException('synthetic unavailable');
+    return jsonEncode({
+      'schema':1,'repository':CoderPrivateFeedConfig.repository,
+      'platform':config.platform.name,'target':config.target,
+      'source_commit':'b'*40,'signer_sha256':signer,
+      'version':'0.1.1-beta.1','versionCode':2,'channel':'beta',
+      'min_supported':'0.1.0',
+      'asset_url':'${config.assetRoot}v0.1.1-beta.1+2/${file.uri.pathSegments.last}',
+      'asset_name':file.uri.pathSegments.last,
+      'asset_size':65536,'asset_sha256':sha256.convert(List.filled(65536,2)).toString(),
+      ...overrides
+    });
+  }
+  @override Future<File> download(Uri uri,{required String exactName,required int maximumBytes}) async{
+    downloads++;
+    expect(uri.toString(),'${config.assetRoot}v0.1.1-beta.1+2/$exactName');
+    expect(maximumBytes,65536);
+    return file;
+  }
+}
+class Native implements CoderNativeUpdatePort {
+  Native(this.config);
+  final CoderPrivateFeedConfig config;
+  int launches=0,inspections=0;
+  final launched=Completer<void>();
+  String? wrongSigner,wrongTarget;
+  bool trust=true,launchWorks=true,installedTrusted=true;
+  @override Future<CoderNativeIdentity?> installed() async =>
+    CoderNativeIdentity(target:config.target,version:'0.1.0',build:1,
+      signerSha256:signer,osTrusted:installedTrusted);
+  @override Future<CoderNativeIdentity?> inspect(File exactFile) async {
+    inspections++;
+    return CoderNativeIdentity(target:wrongTarget??config.target,
+      version:'0.1.1-beta.1',build:2,signerSha256:wrongSigner??signer,osTrusted:trust);
+  }
+  @override Future<bool> launch(File exactFile) async {
+    launches++;
+    if(!launched.isCompleted)launched.complete();
+    return launchWorks;
+  }
+}
+
+void main(){
+  for(final platform in CoderPlatform.values){
+    late Directory directory;
+    late Feed feed;
+    late Native native;
+    late CoderPrivateUpdateSession session;
+    setUp(() async{
+      directory=await Directory.systemTemp.createTemp('coder-update-test-');
+      final config=CoderPrivateFeedConfig(origin:Uri.parse('https://owner.example.invalid'),
+        platform:platform,signerSha256:signer);
+      final file=File('${directory.path}/${platform==CoderPlatform.android
+        ?'app-release.apk':'AIVEXUS-AI-Coder-0.1.1-beta.1-x64-Setup.exe'}');
+      await file.writeAsBytes(List.filled(65536,2));
+      feed=Feed(config,file);
+      native=Native(config);
+      session=CoderPrivateUpdateSession(config:config,feed:feed,native:native);
+    });
+    tearDown(() async {await directory.delete(recursive:true);});
+
+    testWidgets('$platform Settings checks explicitly and asks before native installation', (tester) async{
+      await tester.pumpWidget(MaterialApp(home:CoderMaintenancePage(
+        diagnostics:CoderLocalDiagnostics(),updateSession:session,
+        readInstalledVersion:() async=>installed)));
+      await tester.pumpAndSettle();
+      expect(feed.reads,0);
+      await tester.tap(find.text('Controlla aggiornamenti'));
+      await tester.pumpAndSettle();
+      expect(feed.reads,1);
+      expect(find.textContaining('Aggiornamento disponibile'),findsOneWidget);
+      final update=find.widgetWithText(FilledButton,'Aggiorna');
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Annulla'));
+      await tester.pumpAndSettle();
+      expect(feed.downloads,0);
+      expect(native.launches,0);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      // Real file I/O must run outside the fake widget clock.
+      await tester.runAsync(() async{
+        await tester.tap(find.text('Scarica e installa'));
+        await native.launched.future.timeout(const Duration(seconds:5));
+      });
+      await tester.pumpAndSettle();
+      expect(feed.downloads,1);
+      expect(native.inspections,1);
+      expect(native.launches,1);
+      expect(find.textContaining('versione non ancora verificata'),findsOneWidget);
+      expect(find.text('Versione installata: 0.1.0+1'),findsOneWidget);
+    });
+
+    test('$platform wrong repo/platform/signer/path and stale build rejected',() async{
+      for(final entry in <String,Object?>{
+        'repository':'other/repo','target':'wrong-app','platform':'foreign',
+        'signer_sha256':'c'*64,'asset_url':'https://github.com/x/y.zip',
+        'asset_sha256':'invalid','asset_size':0,'channel':'stable',
+      }.entries){
+        feed.overrides={entry.key:entry.value};
+        expect(await session.check(installed),PrivateUpdateState.invalid);
+        expect(session.candidate,isNull);
+      }
+      feed.overrides={'versionCode':1,
+        'asset_url':'${feed.config.assetRoot}v0.1.1-beta.1+1/${feed.file.uri.pathSegments.last}'};
+      expect(await session.check(installed),PrivateUpdateState.stale);
+      expect(feed.downloads,0);
+      native.installedTrusted=false;
+      expect(await session.check(installed),PrivateUpdateState.unavailable);
+      expect(native.launches,0);
+    });
+
+    test('$platform bad bytes, wrong native signer/identity, untrusted or refused launch',() async{
+      Future<PrivateUpdateState> attempt() async{
+        expect(await session.check(installed),PrivateUpdateState.candidate);
+        return session.install(session.candidate!,installed,confirmed:true);
+      }
+      await feed.file.writeAsBytes(List.filled(65536,3));
+      expect(await attempt(),PrivateUpdateState.invalid);
+      expect(native.inspections,0);
+      await feed.file.writeAsBytes(List.filled(65536,2));
+      native.wrongSigner='c'*64;
+      expect(await attempt(),PrivateUpdateState.invalid);
+      native.wrongSigner=null;native.wrongTarget='another-app';
+      expect(await attempt(),PrivateUpdateState.invalid);
+      native.wrongTarget=null;native.trust=false;
+      expect(await attempt(),PrivateUpdateState.invalid);
+      expect(native.launches,0);
+      native.trust=true;native.launchWorks=false;
+      expect(await attempt(),PrivateUpdateState.unavailable);
+      expect(session.candidate,isNull);
+      expect(native.launches,1);
+      feed.unavailable=true;
+      expect(await session.check(installed),PrivateUpdateState.unavailable);
+    });
+  }
+}
