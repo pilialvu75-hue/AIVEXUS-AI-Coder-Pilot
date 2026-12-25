@@ -25,15 +25,24 @@ class WindowsPeProof {
 
   static const _script=r'''
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$stage=11
 try {
   $path=$env:AIVEXUS_CODER_VERIFIED_FILE
   if(-not [IO.Path]::IsPathRooted($path)) { exit 2 }
-  $sig=Get-AuthenticodeSignature -LiteralPath $path
+  $stage=12
+  # Import the OS module from the fixed system PowerShell installation; do
+  # not let an inherited PowerShell 7/user PSModulePath select a module.
+  Import-Module -Name (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
+  $stage=13
+  $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $path
+  $stage=14
   # The OS validates Authenticode trust. Do not accept a catalog signature,
   # self-signed/untrusted publisher, missing timestamp or unavailable status.
   if($sig.Status.ToString() -cne 'Valid' -or
      $sig.SignatureType.ToString() -cne 'Authenticode' -or
      $null -eq $sig.SignerCertificate -or $null -eq $sig.TimeStamperCertificate) { exit 3 }
+  $stage=15
   $cert=$sig.SignerCertificate
   $eku=@($cert.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.37'} |
     ForEach-Object {$_.EnhancedKeyUsages} | Where-Object {$_.Value -eq '1.3.6.1.5.5.7.3.3'})
@@ -41,13 +50,14 @@ try {
   $sha=[Security.Cryptography.SHA256]::Create()
   try { $fingerprint=([BitConverter]::ToString($sha.ComputeHash($cert.RawData))).Replace('-','').ToLowerInvariant() }
   finally { $sha.Dispose() }
+  $stage=16
   $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($path)
   [pscustomobject]@{
     signer=$fingerprint; product=$info.ProductName; description=$info.FileDescription
     productVersion=$info.ProductVersion; major=$info.FileMajorPart
     minor=$info.FileMinorPart; patch=$info.FileBuildPart; build=$info.FilePrivatePart
   } | ConvertTo-Json -Compress
-} catch { exit 4 }
+} catch { exit $stage }
 ''';
 
   /// Fixed system PowerShell invocation, no caller script, no execution policy
