@@ -106,6 +106,12 @@ void main(){
       await tester.pumpAndSettle();
       expect(feed.reads,0);
       await tester.tap(find.text('Controlla aggiornamenti'));
+      final candidate=find.textContaining('Aggiornamento disponibile');
+      for(var i=0;i<200 && candidate.evaluate().isEmpty;i++){
+        await tester.pump(const Duration(milliseconds:20));
+        await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+      }
+      expect(candidate,findsOneWidget);
       await tester.pumpAndSettle();
       expect(feed.reads,1);
       expect(find.textContaining('Aggiornamento disponibile'),findsOneWidget);
