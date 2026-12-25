@@ -131,6 +131,33 @@ jobs:
         timeout-minutes: 5
         run: |
           ./installer/smoke.ps1 -SetupPath (Join-Path installer/output $env:CODER_SETUP_NAME) -ExpectedVersion $env:CODER_VERSION
+      - name: Verify native signed-identity metadata and actual rejection of unsigned QA
+        if: runner.os == 'Windows'
+        working-directory: native
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:AIVEXUS_CODER_QA_SETUP = (Resolve-Path (Join-Path installer/output $env:CODER_SETUP_NAME)).Path
+          $env:AIVEXUS_CODER_QA_APP = (Resolve-Path build/windows/x64/runner/Release/aivexus_ai_coder.exe).Path
+          $setup = (Get-Item -LiteralPath $env:AIVEXUS_CODER_QA_SETUP).VersionInfo
+          $app = (Get-Item -LiteralPath $env:AIVEXUS_CODER_QA_APP).VersionInfo
+          $appId = '196F552C-AD0D-42C5-9D10-3464E08E9C0B'
+          if ($setup.ProductName -cne 'AIVEXUS AI Coder' -or
+              $setup.FileDescription -cne "AIVEXUS AI Coder Setup [AppId=$appId]" -or
+              $setup.ProductVersion -cne $env:CODER_VERSION -or
+              $app.ProductName -cne 'AIVEXUS AI Coder' -or
+              $app.FileDescription -cne "AIVEXUS AI Coder [AppId=$appId]" -or
+              $app.ProductVersion -cne $env:CODER_VERSION) {
+            throw 'Native PE identity/version mismatch'
+          }
+          foreach ($file in @($env:AIVEXUS_CODER_QA_SETUP,$env:AIVEXUS_CODER_QA_APP)) {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') {
+              throw 'QA proof expected unsigned input'
+            }
+          }
+          flutter test maintenance/test/windows_native_update_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'Windows native signature gate test failed' }
       - name: Stage unsigned QA artifact only with committed lock
         if: runner.os == 'Windows' && hashFiles('clients/aivexus_ai_coder/pubspec.lock') != ''
         working-directory: native

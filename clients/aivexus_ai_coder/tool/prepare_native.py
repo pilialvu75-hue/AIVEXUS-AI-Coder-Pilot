@@ -59,6 +59,19 @@ ico = root / 'windows/runner/resources/app_icon.ico'
 assert ico.is_file()
 ico.write_bytes(bytes(index) + b''.join(images))
 
+# Bind signed application PE metadata to the same fixed installer identity.
+# Only replace exact pinned Flutter template resource entries.
+runner = root / 'windows/runner/Runner.rc'
+resource = runner.read_text(encoding="utf-8")
+app_id = "196F552C-AD0D-42C5-9D10-3464E08E9C0B"
+description = f"AIVEXUS AI Coder [AppId={app_id}]"
+for key, value in (("ProductName", "AIVEXUS AI Coder"), ("FileDescription", description)):
+    old = f'VALUE "{key}", "aivexus_ai_coder" "\\0"'
+    new = f'VALUE "{key}", "{value}" "\\0"'
+    assert resource.count(old) == 1, f"Unexpected Flutter PE resource {key}"
+    resource = resource.replace(old, new)
+runner.write_text(resource, encoding="utf-8")
+
 # Validate exact installer contract against the reviewed app version before build.
 from qualify_android_unsigned import version_from_pubspec, parse_version, version_gate
 version = version_from_pubspec(root)
@@ -71,6 +84,9 @@ setup = (root / 'installer/setup.iss').read_text(encoding="utf-8")
 expected = {
     "AppVersion": name,
     "VersionInfoVersion": ".".join(map(str, (*semantic[:3], build))),
+    "VersionInfoProductTextVersion": version,
+    "VersionInfoDescription": f"AIVEXUS AI Coder Setup [AppId={app_id}]",
+    "VersionInfoProductName": "AIVEXUS AI Coder",
     "OutputBaseFilename": f"AIVEXUS-AI-Coder-{name}-x64-Setup",
 }
 lines = setup.splitlines()
