@@ -36,12 +36,17 @@ abstract interface class CoderNativeUpdatePort {
 
 class CoderPrivateFeedConfig {
   CoderPrivateFeedConfig({required this.origin, required this.platform,
-    required this.signerSha256}) {
+    required this.signerSha256}) : usesPublicGithub=false {
     if(origin.scheme!='https' || origin.host.isEmpty ||
         origin.userInfo.isNotEmpty || origin.hasQuery || origin.hasFragment ||
         origin.path.isNotEmpty || origin.hasPort ||
         !_sha(signerSha256)) throw const FormatException('Unapproved feed configuration');
   }
+  CoderPrivateFeedConfig.publicGithub({required this.platform, required this.signerSha256})
+    : origin=Uri.parse('https://github.com'),usesPublicGithub=true {
+    if(!_sha(signerSha256)) throw const FormatException('Unapproved signer');
+  }
+  final bool usesPublicGithub;
   final Uri origin;
   final CoderPlatform platform;
   final String signerSha256;
@@ -49,8 +54,12 @@ class CoderPrivateFeedConfig {
   String get target => platform==CoderPlatform.android
     ? 'dev.aivexus.aivexus_ai_coder'
     : '196F552C-AD0D-42C5-9D10-3464E08E9C0B';
-  String get assetRoot => '${origin.origin}/updates/ai-coder/$repository/';
-  Uri get manifestUri => Uri.parse('${origin.origin}/updates/ai-coder/$repository/${platform.name}/beta.json');
+  String get assetRoot => usesPublicGithub
+    ? 'https://github.com/$repository/releases/download/'
+    : '${origin.origin}/updates/ai-coder/$repository/';
+  Uri get manifestUri => usesPublicGithub
+    ? Uri.parse('https://api.github.com/repos/$repository/releases?per_page=20')
+    : Uri.parse('${origin.origin}/updates/ai-coder/$repository/${platform.name}/beta.json');
 }
 
 bool _exact(RegExp pattern,String text)=>pattern.firstMatch(text)?.end==text.length;
