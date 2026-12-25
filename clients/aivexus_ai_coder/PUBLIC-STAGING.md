@@ -16,7 +16,9 @@ included. No paid provider request is made. The Windows artifact remains clearly
 UNSIGNED QA ONLY. Android retains metadata and dependency notices only because
 unsigned APKs cannot be installed. The actual APK badging, signature absence,
 ABI set, hash and size are independently checked in the runner. Windows checks
-Setup's numeric version and runs clean install/launch/reinstall/uninstall in CI;
+Setup's numeric version and runs clean install/launch/reinstall/uninstall in CI,
+including exact installed PE ProductVersion consumed by pinned package_info_plus
+10.2.2 (version/build are split on '+');
 neither check is a two-version physical OTA test.
 
 Expected eventual normal signed release contract (not yet commissioned):

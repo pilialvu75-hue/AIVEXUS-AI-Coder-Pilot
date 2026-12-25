@@ -22,6 +22,9 @@ function Install-Client {
     $info = (Get-Item -LiteralPath $exe).VersionInfo
     $numeric = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
     if ($numeric -ne $expected) { throw 'Installed client numeric version mismatch' }
+    # package_info_plus 10.2.2 reads ProductVersion and splits on '+';
+    # the numeric resource alone cannot establish prerelease/build identity.
+    if ($info.ProductVersion -cne $ExpectedVersion) { throw 'Installed client ProductVersion mismatch' }
     Write-Host "Installed version resource: $numeric; product version: $($info.ProductVersion)"
   }
   if (!(Test-Path $shortcut)) { throw 'Desktop shortcut missing' }
