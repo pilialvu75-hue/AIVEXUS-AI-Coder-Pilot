@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'coder_local_diagnostics.dart';
 import 'coder_installed_version.dart';
+import 'coder_private_update.dart';
 
 /// Future isolated route for the native AI Coder shell. The user can read
 /// the actual local diagnostic projection. A release channel has not yet
 /// been authorized, so this page never pretends that an update was checked.
 class CoderMaintenancePage extends StatefulWidget {
   const CoderMaintenancePage({super.key, required this.diagnostics,
-    this.startupElapsedMs, this.readInstalledVersion});
+    this.startupElapsedMs, this.readInstalledVersion, this.updateSession});
   final CoderLocalDiagnostics diagnostics;
   final int? startupElapsedMs;
   final Future<CoderInstalledVersion?> Function()? readInstalledVersion;
+  /// Null until the real owner-private feed/native signing port is commissioned.
+  final CoderPrivateUpdateSession? updateSession;
 
   @override
   State<CoderMaintenancePage> createState() => _CoderMaintenancePageState();
@@ -20,6 +23,9 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
   String? _preview;
   bool _busy = false;
   bool _failed = false;
+  bool _updateBusy = false;
+  PrivateUpdateState? _updateState;
+  CoderInstalledVersion? _installedIdentity;
   late final Future<CoderInstalledVersion?> _installed;
 
   @override
@@ -28,8 +34,47 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
     // Read only the local native metadata when the maintenance route opens.
     // No network, updater commissioning, or diagnostic capture here.
     _installed = Future<CoderInstalledVersion?>.sync(
-      widget.readInstalledVersion ?? CoderInstalledVersion.read);
+      widget.readInstalledVersion ?? CoderInstalledVersion.read).then((value){
+        if(mounted)setState(()=>_installedIdentity=value);
+        return value;
+      }).catchError((Object _) => null);
   }
+
+  Future<void> _checkUpdate() async {
+    final session=widget.updateSession;
+    if(session==null||_updateBusy||_installedIdentity==null)return;
+    setState(()=>_updateBusy=true);
+    final state=await session.check(_installedIdentity);
+    if(mounted)setState((){_updateState=state;_updateBusy=false;});
+  }
+  Future<void> _installUpdate() async {
+    final session=widget.updateSession;
+    final receipt=session?.candidate;
+    if(session==null||receipt==null||_updateBusy)return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Scaricare e installare l’aggiornamento?'),
+      content:Text('Versione ${receipt.version}+${receipt.manifest.versionCode}. Il sistema operativo deve confermare l’installazione. Salva prima eventuali bozze aperte.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Annulla')),
+        TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Scarica e installa')),
+      ],
+    ));
+    if(!mounted||confirmed!=true||_updateBusy)return;
+    setState(()=>_updateBusy=true);
+    final state=await session.install(receipt,_installedIdentity,confirmed:true);
+    if(mounted)setState((){_updateState=state;_updateBusy=false;});
+  }
+  String get _updateMessage => switch(_updateState) {
+    null => widget.updateSession==null
+      ? 'Canale beta non ancora abilitato. Nessuna verifica online effettuata.'
+      : 'Controllo manuale; nessuna verifica online effettuata.',
+    PrivateUpdateState.current => 'Versione già aggiornata.',
+    PrivateUpdateState.candidate => 'Aggiornamento disponibile, da verificare prima di installare.',
+    PrivateUpdateState.stale => 'Aggiornamento non applicabile: versione precedente.',
+    PrivateUpdateState.invalid => 'Aggiornamento non valido. Nessuna installazione.',
+    PrivateUpdateState.unavailable => 'Verifica o installazione non disponibile. Riprova il controllo.',
+    PrivateUpdateState.launchRequested => 'Installazione richiesta al sistema operativo; versione non ancora verificata.',
+  };
 
   Future<void> _setCapture(bool enabled) async {
     if (_busy) return;
@@ -104,9 +149,14 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
             : 'Versione installata: ${installed.label}');
         },
       ),
-      const Text('Canale beta non ancora abilitato. Nessuna verifica online effettuata.'),
+      Text(_updateMessage),
       const SizedBox(height: 16),
-      const FilledButton(onPressed: null, child: Text('Controlla aggiornamenti')),
+      FilledButton(onPressed: widget.updateSession==null||_installedIdentity==null||_updateBusy
+        ?null:_checkUpdate, child: const Text('Controlla aggiornamenti')),
+      if(_updateState==PrivateUpdateState.candidate)
+        FilledButton(onPressed:_updateBusy?null:_installUpdate,
+          child:const Text('Aggiorna')),
+      if(_updateBusy)const LinearProgressIndicator(),
       const Divider(),
       const Text('Diagnostica locale', style: TextStyle(fontWeight: FontWeight.bold)),
       const Text('Solo eventi tecnici filtrati. Nessun invio al repository pubblico.'),
