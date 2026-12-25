@@ -136,7 +136,7 @@ void main(){
     for(final file in files){
       expect(await file.exists(),isTrue);
       final result=await WindowsPeProof.inspectOs(file);
-      expect(result.status,WindowsPeStatus.osRejected);
+      expect(result.status,WindowsPeStatus.osRejected,reason:result.diagnostic);
       expect(result.proof,isNull);
     }
   },skip:!Platform.isWindows||qaSetup==null||qaApp==null);

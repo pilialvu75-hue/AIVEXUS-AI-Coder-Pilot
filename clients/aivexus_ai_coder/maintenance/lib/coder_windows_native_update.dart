@@ -8,9 +8,10 @@ import 'coder_release_policy.dart';
 
 enum WindowsPeStatus { verified, osRejected, unavailable }
 class WindowsPeInspection {
-  const WindowsPeInspection(this.status,{this.proof});
+  const WindowsPeInspection(this.status,{this.proof,this.diagnostic});
   final WindowsPeStatus status;
   final WindowsPeProof? proof;
+  final String? diagnostic;
 }
 
 /// Result of the Windows signature/PE inspection. Positive tests inject
@@ -54,17 +55,22 @@ try {
   static Future<WindowsPeProof?> read(File file) async=>(await inspectOs(file)).proof;
 
   static Future<WindowsPeInspection> inspectOs(File file) async {
-    const unavailable=WindowsPeInspection(WindowsPeStatus.unavailable);
-    if(!Platform.isWindows)return unavailable;
+    WindowsPeInspection unavailable(String code)=>WindowsPeInspection(WindowsPeStatus.unavailable,diagnostic:code);
+    if(!Platform.isWindows)return unavailable('platform');
     Process? process;
     try{
-      final systemRoot=Platform.environment['SystemRoot'];
-      if(systemRoot==null||!RegExp(r'^[A-Za-z]:\\[^\r\n]+$').hasMatch(systemRoot))return unavailable;
+      final roots=Platform.environment.entries.where((e)=>e.key.toLowerCase()=='systemroot').toList();
+      final systemRoot=roots.length==1?roots.single.value:null;
+      if(systemRoot==null||!RegExp(r'^[A-Za-z]:\\[^\r\n]+$').hasMatch(systemRoot))return unavailable('system-root');
       final executable='$systemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
       if(!await File(executable).exists()||
-        await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file)return unavailable;
+        await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file)return unavailable('system-shell-or-file');
+      // Windows native argument parsing can mangle the fixed multiline
+      // command. Encode this compile-time script only as UTF-16LE per
+      // Microsoft powershell.exe documentation. No caller code is encoded.
+      final command=base64Encode([for(final unit in _script.codeUnits)...[unit&255,unit>>8]]);
       process=await Process.start(executable,
-        ['-NoLogo','-NoProfile','-NonInteractive','-Command',_script],
+        ['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',command],
         environment:{'AIVEXUS_CODER_VERIFIED_FILE':file.absolute.path},
         runInShell:false);
       final output=process.stdout.fold<List<int>>(<int>[],(all,chunk){
@@ -76,16 +82,16 @@ try {
       final result=await Future.wait<Object?>([process.exitCode,output,drained.then<Object?>((_)=>null)])
         .timeout(const Duration(seconds:30));
       if(result[0]==3)return const WindowsPeInspection(WindowsPeStatus.osRejected);
-      if(result[0]!=0)return unavailable;
+      if(result[0]!=0)return unavailable('os-exit-${result[0]}');
       final data=jsonDecode(utf8.decode(result[1] as List<int>));
       if(data is! Map<String,dynamic>||
         data.keys.toSet().difference({'signer','product','description','productVersion',
-          'major','minor','patch','build'}).isNotEmpty||data.length!=8)return unavailable;
+          'major','minor','patch','build'}).isNotEmpty||data.length!=8)return unavailable('os-proof-schema');
       return WindowsPeInspection(WindowsPeStatus.verified,proof:WindowsPeProof(signer:data['signer'] as String,product:data['product'] as String,
         description:data['description'] as String,productVersion:data['productVersion'] as String,
         major:data['major'] as int,minor:data['minor'] as int,patch:data['patch'] as int,
         build:data['build'] as int));
-    }catch(_){process?.kill();return unavailable;}
+    }catch(_){process?.kill();return unavailable('os-verifier-error');}
   }
 }
 
