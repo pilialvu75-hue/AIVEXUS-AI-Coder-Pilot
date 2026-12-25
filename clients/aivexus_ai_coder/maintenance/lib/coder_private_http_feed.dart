@@ -10,16 +10,16 @@ import 'coder_release_policy.dart';
 class CoderHttpResponse {
   CoderHttpResponse({required this.status,required this.contentType,
     required this.contentLength,required this.contentEncoding,
-    required this.body,required this.close});
+    required this.body,required this.close,this.location});
   final int status,contentLength;
-  final String? contentType,contentEncoding;
+  final String? contentType,contentEncoding,location;
   final Stream<List<int>> body;
   final void Function() close;
 }
 typedef CoderHttpGet = Future<CoderHttpResponse> Function(Uri uri,
     Map<String,String> headers);
 
-Future<CoderHttpResponse> _httpsGet(Uri uri,Map<String,String> headers) async{
+Future<CoderHttpResponse> coderHttpsGet(Uri uri,Map<String,String> headers) async{
   final client=HttpClient()..autoUncompress=false
     ..connectionTimeout=const Duration(seconds:15);
   try{
@@ -31,6 +31,7 @@ Future<CoderHttpResponse> _httpsGet(Uri uri,Map<String,String> headers) async{
       contentType:response.headers.value(HttpHeaders.contentTypeHeader),
       contentLength:response.contentLength,
       contentEncoding:response.headers.value(HttpHeaders.contentEncodingHeader),
+      location:response.headers.value(HttpHeaders.locationHeader),
       body:response,close:()=>client.close(force:true));
   }catch(_){
     client.close(force:true);
@@ -45,7 +46,9 @@ Future<CoderHttpResponse> _httpsGet(Uri uri,Map<String,String> headers) async{
 class CoderPrivateHttpFeed implements CoderPrivateFeed {
   CoderPrivateHttpFeed({required this.config,required this.ownerToken,
     required this.privateStagingRoot,CoderHttpGet? get})
-    :_get=get??_httpsGet;
+    :_get=get??coderHttpsGet {
+      if(config.usesPublicGithub) throw const FormatException('Private feed configuration required');
+    }
 
   final CoderPrivateFeedConfig config;
   final Future<String?> Function() ownerToken;
