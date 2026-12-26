@@ -22,7 +22,7 @@ class MainActivity : FlutterActivity() {
     private val maxBytes = 256L * 1024L * 1024L
     private val maxBuild = 2100000000L
     private val versionPattern = Regex("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}(-beta\\.[0-9]{1,4})?")
-    private var verificationEpoch = 0L
+    private val admission = VerificationAdmission()
     private data class Proof(val path: String, val values: Map<String, Any>, val nonce: String)
     private var pendingProof: Proof? = null
 
@@ -38,22 +38,36 @@ class MainActivity : FlutterActivity() {
                         "getInstallDiagnostics" -> result.success(identity(installed()))
                         "verifyApk" -> {
                             pendingProof = null
-                            val request = ++verificationEpoch
-                            val path = requireNotNull(call.argument<String>("apkPath"))
-                            worker.execute {
-                                val proof = runCatching {
-                                    val file = privateCandidate(path)
-                                    val identity = inspect(file) ?: error("No candidate identity")
-                                    Proof(file.path, identity, UUID.randomUUID().toString())
-                                }.getOrNull()
-                                runOnUiThread {
-                                    if (request != verificationEpoch || isFinishing || isDestroyed) {
-                                        result.success(null)
-                                    } else {
-                                        pendingProof = proof
-                                        result.success(if (proof == null) null else proof.values + ("nonce" to proof.nonce))
+                            // Admit at most one expensive archive/hash job,
+                            // including its UI completion. A busy request revokes
+                            // the older proof but cannot enqueue more work.
+                            val request = admission.begin()
+                            if (request == null) {
+                                result.success(null)
+                                return@setMethodCallHandler
+                            }
+                            try {
+                                val path = requireNotNull(call.argument<String>("apkPath"))
+                                worker.execute {
+                                    val proof = runCatching {
+                                        val file = privateCandidate(path)
+                                        val identity = inspect(file) ?: error("No candidate identity")
+                                        Proof(file.path, identity, UUID.randomUUID().toString())
+                                    }.getOrNull()
+                                    runOnUiThread {
+                                        if (!admission.finish(request) || isFinishing || isDestroyed) {
+                                            result.success(null)
+                                        } else {
+                                            pendingProof = proof
+                                            result.success(if (proof == null) null else proof.values + ("nonce" to proof.nonce))
+                                        }
                                     }
                                 }
+                            } catch (error: Exception) {
+                                // Malformed input or failed executor submission
+                                // has not created a worker job; return its slot.
+                                admission.finish(request)
+                                throw error
                             }
                         }
                         "openApkInstaller" -> {
@@ -61,7 +75,7 @@ class MainActivity : FlutterActivity() {
                             // a denied/malformed request. No replay or URI grant.
                             val proof = pendingProof
                             pendingProof = null
-                            ++verificationEpoch
+                            admission.invalidate()
                             val matched = proof != null &&
                                 call.argument<String>("nonce") == proof.nonce &&
                                 call.argument<String>("apkPath") == proof.path &&
@@ -155,7 +169,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         pendingProof = null
-        ++verificationEpoch
+        admission.close()
         worker.shutdown()
         super.onDestroy()
     }

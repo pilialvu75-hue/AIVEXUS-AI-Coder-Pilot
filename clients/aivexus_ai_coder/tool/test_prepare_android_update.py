@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,12 +45,30 @@ class MainActivity: FlutterActivity()
                 code = activity.read_text()
                 self.assertIn('package dev.aivexus.aivexus_ai_coder', code)
                 self.assertIn('pendingProof = null', code)
+                self.assertIn('val request = admission.begin()', code)
+                self.assertIn('!admission.finish(request)', code)
+                self.assertIn('admission.invalidate()', code)
+                self.assertIn('admission.close()', code)
+                self.assertLess(code.index('if (request == null)'), code.index('worker.execute'))
+                helper = main / 'java/dev/aivexus/aivexus_ai_coder/VerificationAdmission.java'
+                bridge = Path(__file__).parent / 'android_update'
+                self.assertEqual(helper.read_bytes(), (bridge / helper.name).read_bytes())
                 self.assertIn('result.success(false)', code)
                 self.assertNotIn('FLAG_GRANT_READ_URI_PERMISSION', code)
                 self.assertNotIn('startActivity', code)
                 self.assertNotIn('ACTION_MANAGE_UNKNOWN_APP_SOURCES', code)
                 self.assertNotIn('FLAG_GRANT_WRITE_URI_PERMISSION', code)
                 self.assertNotIn('DownloadManager', code)
+
+    def test_admission_exact_java_state_machine(self):
+        bridge = Path(__file__).parent / 'android_update'
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['java', '-m', 'jdk.compiler/com.sun.tools.javac.Main', '-d', tmp, str(bridge / 'VerificationAdmission.java'),
+                            str(bridge / 'VerificationAdmissionTest.java')], check=True)
+            result = subprocess.run(['java', '-cp', tmp,
+                'dev.aivexus.aivexus_ai_coder.VerificationAdmissionTest'],
+                check=True, capture_output=True, text=True)
+            self.assertIn('PASS (10000 rejected busy requests)', result.stdout)
 
     def test_non_pristine_native_template_fails_before_mutating(self):
         with tempfile.TemporaryDirectory() as tmp:
