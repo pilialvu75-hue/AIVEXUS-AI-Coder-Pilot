@@ -60,8 +60,8 @@ def prior_version(prior: dict, expected_certificate: str, candidate: str) -> str
             "Prior receipt identity or permanent certificate differs")
     v = prior["version"]
     require(isinstance(v, str), "Prior version invalid")
-    semantic, build = parse_version(v)
-    require(prior.get("version_name") == ".".join(map(str, semantic))
+    _, build = parse_version(v)
+    require(prior.get("version_name") == v.split("+", 1)[0]
             and prior.get("version_code") == build, "Prior version metadata inconsistent")
     version_gate(candidate, v)
     return v
@@ -299,8 +299,8 @@ def main() -> None:
             == "SIGN AIVEXUS AI CODER", "Owner local confirmation missing")
     verify_signer_input(args.apk, receipt, expected_commit=args.expected_commit,
                         expected_version=args.expected_version, verified_prior=prior)
-    semantic, build = parse_version(args.expected_version)
-    prefix = "AIVEXUS-AI-Coder-" + ".".join(map(str, semantic)) + f"-build{build}-owner"
+    _, build = parse_version(args.expected_version)
+    prefix = "AIVEXUS-AI-Coder-" + args.expected_version.split("+", 1)[0] + f"-build{build}-owner"
     output = args.output_dir.resolve() / (prefix + ".apk")
     output_receipt = args.output_dir.resolve() / (prefix + ".receipt.json")
     require(not output.exists() and not output_receipt.exists(), "Owner output already exists")

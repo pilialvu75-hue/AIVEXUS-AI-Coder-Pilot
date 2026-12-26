@@ -198,7 +198,7 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     const Text('Roberto — proprietario · Bozze locali'),
     const Text('Dudù — supervisore · non collegato'),
     const Text('AI Coder — esecutore · non collegato'),
-    const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Il servizio condiviso non è collegato. Invio, identità verificata e sincronizzazione sono indisponibili. Nessuna risposta simulata.'))),
+    const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Questa app non è autenticata presso il servizio Web. Invio nativo e sincronizzazione non disponibili. Nessuna risposta simulata.'))),
     DropdownButton<String>(value:target,isExpanded:true,items:targets.map((t)=>DropdownMenuItem(value:t,child:Text(t))).toList(),onChanged:busy?null:(t)=>setState(()=>target=t!)),
     Wrap(spacing:8,children:Mode.values.map((m)=>ChoiceChip(label:Text(m==Mode.risparmio?'Risparmio':'Potenza'),selected:mode==m,onSelected:busy?null:(_)=>setState(()=>mode=m))).toList()),
     Text(mode==Mode.risparmio?'Priorità ai modelli gratuiti; Copilot solo come ultima riserva se autorizzato.':'Copilot prima se disponibile nel limite autorizzato, poi modelli gratuiti. Nessun costo extra automatico.'),
@@ -213,6 +213,11 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
         OutlinedButton(onPressed:busy?null:finishEditing,child:const Text('Annulla modifica')),
       const FilledButton(onPressed:null,child:Text('Invia (non collegato)')),
     ]),
+    if(target==pilot) ...[
+      const SizedBox(height:12),
+      const Text('Prova sintetica già collaudata nel portale Web: puoi aprirla nel browser, autenticarti come proprietario e controllare lì disponibilità e avanzamento. Non invia questo prompt o la modalità selezionata.'),
+      link('Apri prova pilot nel portale proprietario',ownerPortal),
+    ],
     const SizedBox(height:18),
     const Text('Bozze locali — non inviate'),
     for(var i=0;i<book.drafts.length;i++)Card(child:ListTile(
@@ -248,11 +253,19 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     if(target==aiOrchestrator)
       const Text('Puoi consultare il repository AI Orchestrator ed eventualmente creare una Issue manualmente in GitHub. La bozza resta locale: nessun invio, modifica o avvio automatico; workflow di esecuzione non collegato.'),
     link('Apri AI Coder Web (accesso proprietario)',ownerPortal),
-    const Text('Apre il portale privato nel browser; richiede il tuo accesso. Nessuna bozza viene trasferita e l’invio resta indisponibile finché il backend non è collegato.'),
+    const Text('Apre il portale privato nel browser con il tuo accesso proprietario. Solo la prova sintetica pilot è stata collaudata; verifica lì disponibilità, invio e ricevuta. Questa app non trasferisce bozze o credenziali.'),
+    if(target!=pilot)
+      const Text('Il portale non invia un lavoro per il progetto selezionato qui.'),
     if(target==pilot) ...[
     const SizedBox(height:16),
-    const Text('PR #2: esempio storico della correzione del calcolatore.'),
-    Wrap(spacing:8,children:[link('Apri PR #2',github+'/pull/2'),link('Apri Actions',github+'/actions'),link('Apri Issue pilot',github+'/issues/1')]),
+    const Text('Verifica storica Web: il flusso di proposta, verifica e pubblicazione ha aperto la PR #26 in bozza. Le verifiche successive della PR non risultano completate. Non è lo stato in tempo reale.'),
+    Wrap(spacing:8,children:[
+      link('Apri PR #26 in bozza',github+'/pull/26'),
+      link('Apri verifica Web storica',github+'/actions/runs/51691686036'),
+      link('Apri PR #2 precedente',github+'/pull/2'),
+      link('Apri Actions',github+'/actions'),
+      link('Apri Issue pilot',github+'/issues/1'),
+    ]),
     const SizedBox(height:16),
     SelectableText(mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py'),
     OutlinedButton(onPressed:()=>Clipboard.setData(ClipboardData(text:mode==Mode.risparmio?'/ai correggi la somma in demo/calculator.py':'/ai-potenza correggi la somma in demo/calculator.py')),child:const Text('Copia comando pilot (non invia)')),

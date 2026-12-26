@@ -1,0 +1,143 @@
+
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:aivexus_original_updater/aivexus_original_updater.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_windows_native_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_private_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_release_policy.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
+
+final signer='a'*64;
+class Launcher implements WindowsUpdateInstallerPort{
+  int launches=0;
+  @override Future<String> download({required String url,required String fileName,
+    required String finalPath,required String partialPath,required int expectedSizeBytes,
+    required String expectedSha256,required void Function(int,int) onProgress}) async{
+      throw StateError('Not used');
+  }
+  @override Future<WindowsInstallerVerification> verify({required String filePath,
+    required int expectedSizeBytes,required String expectedSha256})async{
+      throw StateError('Not used');
+  }
+  @override Future<bool> launch(String filePath)async{launches++;return true;}
+}
+class NoFeed implements CoderPrivateFeed{
+  int reads=0;
+  @override Future<String> readManifest(Uri exactUri,{required int maximumBytes})async{
+    reads++;throw StateError('Unsigned installed app must not check');
+  }
+  @override Future<File> download(Uri exactUri,{required String exactName,
+    required int maximumBytes})async=>throw StateError('Not used');
+}
+WindowsPeProof proof({bool setup=false,String? fingerprint,String? desc,
+    String? productVersion,int? build})=>WindowsPeProof(
+  signer:fingerprint??signer,product:CoderWindowsNativeUpdatePort.product,
+  description:desc??(setup?CoderWindowsNativeUpdatePort.setupDescription:CoderWindowsNativeUpdatePort.appDescription),
+  productVersion:productVersion??(setup?'0.1.1-beta.1+2':'0.1.0+1'),
+  major:0,minor:1,patch:setup?1:0,build:build??(setup?2:1));
+
+void main(){
+  late Directory root;
+  late File app,setup;
+  late CoderPrivateFeedConfig config;
+  late Launcher launcher;
+  late CoderWindowsNativeUpdatePort port;
+  WindowsPeProof? appProof,setupProof;
+  setUp(()async{
+    root=Directory(await (await Directory.systemTemp.createTemp('coder-win-gate-')).resolveSymbolicLinks());
+    app=File('${root.path}${Platform.pathSeparator}aivexus_ai_coder.exe');
+    await app.writeAsBytes([1,2,3]);
+    final stage=await root.createTemp('public-candidate-');
+    setup=File('${stage.path}${Platform.pathSeparator}AIVEXUS-AI-Coder-0.1.1-beta.1-x64-Setup.exe');
+    await setup.writeAsBytes([4,5,6]);
+    config=CoderPrivateFeedConfig.publicGithub(platform:CoderPlatform.windows,signerSha256:signer);
+    launcher=Launcher();appProof=proof();setupProof=proof(setup:true);
+    port=CoderWindowsNativeUpdatePort(config:config,privateStagingRoot:root,
+      installedFile:app,reader:(file)async=>file.path==app.path?appProof:setupProof,
+      installer:launcher);
+  });
+  tearDown(()async{await root.delete(recursive:true);});
+
+  test('synthetic valid signature + exact signed PE identity and explicit launch',()async{
+    final installed=await port.installed();
+    expect(installed?.version,'0.1.0');
+    expect(installed?.build,1);
+    expect(await port.launch(setup),isFalse);
+    // Inno pads fixed-width PE text fields; the full identity remains exact.
+    setupProof=WindowsPeProof(signer:signer,product:'AIVEXUS AI Coder   ',
+      description:'${CoderWindowsNativeUpdatePort.setupDescription}  ',
+      productVersion:'0.1.1-beta.1+2   ',major:0,minor:1,patch:1,build:2);
+    final candidate=await port.inspect(setup);
+    expect(candidate?.version,'0.1.1-beta.1');
+    expect(candidate?.build,2);
+    expect(candidate?.target,CoderWindowsNativeUpdatePort.target);
+    expect(await port.launch(setup),isTrue);
+    expect(await port.launch(setup),isFalse);
+    expect(launcher.launches,1);
+  });
+
+  test('unsigned, wrong pin, signed unrelated marker and mismatched native version fail closed',()async{
+    for(final value in <WindowsPeProof?>[
+      null,proof(setup:true,fingerprint:'b'*64),
+      proof(setup:true,desc:'Other product'),
+      proof(setup:true,desc:CoderWindowsNativeUpdatePort.setupDescription.substring(0,40)),
+      proof(setup:true,productVersion:'0.1.1-beta.1+3'),
+      proof(setup:true,build:3)
+    ]){
+      setupProof=value;
+      expect(await port.inspect(setup),isNull);
+      expect(await port.launch(setup),isFalse);
+    }
+    appProof=null;
+    expect(await port.installed(),isNull);
+    expect(launcher.launches,0);
+  });
+
+  test('recheck rejects changed file and changed signer before installer handoff',()async{
+    expect(await port.inspect(setup),isNotNull);
+    await setup.writeAsBytes([9,9,9]);
+    expect(await port.launch(setup),isFalse);
+    expect(await port.inspect(setup),isNotNull);
+    setupProof=proof(setup:true,fingerprint:'c'*64);
+    expect(await port.launch(setup),isFalse);
+    final outside=File('${root.path}${Platform.pathSeparator}${setup.uri.pathSegments.last}');
+    await outside.writeAsBytes([4,5,6]);
+    setupProof=proof(setup:true);
+    expect(await port.inspect(outside),isNull);
+    expect(launcher.launches,0);
+  });
+
+  testWidgets('Settings with unsigned installed proof is unavailable and never contacts public feed',(tester)async{
+    appProof=null;
+    final feed=NoFeed();
+    final session=CoderPrivateUpdateSession(config:config,feed:feed,native:port);
+    await tester.pumpWidget(MaterialApp(home:CoderMaintenancePage(
+      diagnostics:CoderLocalDiagnostics(),updateSession:session,
+      readInstalledVersion:()async=>const CoderInstalledVersion('0.1.0','1'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Controlla aggiornamenti'));
+    final unavailable=find.textContaining('Verifica o installazione non disponibile');
+    for(var i=0;i<200&&unavailable.evaluate().isEmpty;i++){
+      await tester.pump(const Duration(milliseconds:20));
+      await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+    }
+    expect(unavailable,findsOneWidget);
+    expect(feed.reads,0);
+    expect(launcher.launches,0);
+  });
+
+  final qaSetup=Platform.environment['AIVEXUS_CODER_QA_SETUP'];
+  final qaApp=Platform.environment['AIVEXUS_CODER_QA_APP'];
+  test('real Windows OS rejects actual unsigned Setup and app built in CI',()async{
+    final files=[File(qaSetup!),File(qaApp!)];
+    for(final file in files){
+      expect(await file.exists(),isTrue);
+      final result=await WindowsPeProof.inspectOs(file);
+      expect(result.status,WindowsPeStatus.osRejected,reason:result.diagnostic);
+      expect(result.proof,isNull);
+    }
+  },skip:!Platform.isWindows||qaSetup==null||qaApp==null);
+}

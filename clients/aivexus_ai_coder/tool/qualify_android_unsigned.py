@@ -20,7 +20,7 @@ MAX_APK_BYTES = 512 * 1024 * 1024
 MAX_BUILD = 2_100_000_000
 SHA = re.compile(r"[a-f0-9]{64}")
 COMMIT = re.compile(r"[a-f0-9]{40}")
-VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\+([1-9][0-9]{0,9})")
+VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})(?:-beta\.([1-9][0-9]{0,3}))?\+([1-9][0-9]{0,9})")
 
 
 def require(ok: bool, message: str) -> None:
@@ -28,13 +28,15 @@ def require(ok: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def parse_version(value: str) -> tuple[tuple[int, int, int], int]:
+def parse_version(value: str) -> tuple[tuple[int, int, int, int, int], int]:
     m = VERSION.fullmatch(value)
-    require(m is not None, "Expected stable MAJOR.MINOR.PATCH+BUILD")
+    require(m is not None, "Expected MAJOR.MINOR.PATCH[-beta.N]+BUILD")
     assert m is not None
-    major, minor, patch, build = map(int, m.groups())
+    major, minor, patch = map(int, m.groups()[:3])
+    beta = m.group(4)
+    build = int(m.group(5))
     require(build <= MAX_BUILD, "Android versionCode too large")
-    return (major, minor, patch), build
+    return (major, minor, patch, int(beta is None), int(beta or "0")), build
 
 
 def version_from_pubspec(root: Path) -> str:
@@ -152,8 +154,8 @@ def verify_unsigned_archive(path: Path) -> tuple[int, str]:
 
 
 def verify_badging(badging: str, version: str) -> dict[str, int | str]:
-    semantic, build = parse_version(version)
-    expected_name = ".".join(map(str, semantic))
+    _, build = parse_version(version)
+    expected_name = version.split("+", 1)[0]
     package = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
     require(package is not None, "Android package metadata unavailable")
     assert package is not None
@@ -249,8 +251,8 @@ def verify_signer_input(apk: Path, receipt: dict, *, expected_commit: str,
     independently authorize the permanent certificate, and verify signed output.
     """
     require(COMMIT.fullmatch(expected_commit) is not None, "Invalid expected commit")
-    semantic, build = parse_version(expected_version)
-    expected_name = '.'.join(map(str, semantic))
+    _, build = parse_version(expected_version)
+    expected_name = expected_version.split("+", 1)[0]
     expected_gate = version_gate(expected_version, verified_prior)
     require(set(receipt) == {'schema', 'source_commit', 'application_id', 'version',
             'version_name', 'version_code', 'min_sdk', 'target_sdk', 'abis', 'size_bytes',
