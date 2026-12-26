@@ -1,11 +1,8 @@
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-manifest = root / 'android/app/src/main/AndroidManifest.xml'
-s = manifest.read_text(encoding="utf-8")
-old = 'android:label="aivexus_ai_coder"'
-assert s.count(old) == 1
-manifest.write_text(s.replace(old, 'android:label="AIVEXUS AI Coder" android:allowBackup="false" android:fullBackupContent="false"'), encoding="utf-8")
+from prepare_android_update import prepare_android_update
+prepare_android_update(root)
 main = root / 'windows/runner/main.cpp'
 s = main.read_text(encoding="utf-8")
 old = 'L"aivexus_ai_coder"'

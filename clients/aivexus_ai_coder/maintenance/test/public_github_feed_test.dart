@@ -20,13 +20,13 @@ const api='https://api.github.com/repos/${CoderPrivateFeedConfig.repository}';
 class Native implements CoderNativeUpdatePort{
   Native(this.config);
   final CoderPrivateFeedConfig config;
-  bool signed=true;
+  bool signed=true,launchAllowed=true,launchThrows=false;
   int launches=0;
   @override Future<CoderNativeIdentity?> installed()async=>CoderNativeIdentity(
     target:config.target,version:'0.1.0',build:1,signerSha256:signer,osTrusted:true);
   @override Future<CoderNativeIdentity?> inspect(File exactFile)async=>CoderNativeIdentity(
     target:config.target,version:'0.1.1-beta.1',build:2,signerSha256:signer,osTrusted:signed);
-  @override Future<bool> launch(File exactFile)async{launches++;return true;}
+  @override Future<bool> launch(File exactFile)async{launches++;if(launchThrows)throw StateError('uncertain');return launchAllowed;}
 }
 
 class GitHubFixture{
@@ -34,6 +34,7 @@ class GitHubFixture{
   final CoderPrivateFeedConfig config;
   bool wrongRepo=false,draft=false,wrongTag=false,redirect=true,corrupt=false;
   int build=2,assetId=102,downloads=0,closes=0;
+  int? advertisedSize;
   String? redirectUrl;
   String? source;
   final seen=<Uri>[];
@@ -52,7 +53,7 @@ class GitHubFixture{
     'tag':tag,'asset_id':assetId,'source_commit':source??commit,
     'signer_sha256':signer,'version':version,'versionCode':build,'channel':'beta',
     'min_supported':'0.1.0','asset_url':url,'asset_name':name,
-    'asset_size':bytes.length,'asset_sha256':digest,
+    'asset_size':advertisedSize??bytes.length,'asset_sha256':digest,
   }));
   Map<String,Object> asset(int id,String file,List<int> data)=> {
     'id':id,'name':file,'state':'uploaded','size':data.length,
@@ -75,7 +76,8 @@ class GitHubFixture{
     });
     if(uri==config.manifestUri)return json([{
       'id':90,'tag_name':tag,'draft':draft,'prerelease':true,
-      'assets':[asset(101,manifestName,manifest),asset(assetId,name,bytes)],
+      'assets':[asset(101,manifestName,manifest),{...asset(assetId,name,bytes),
+        if(advertisedSize!=null)'size':advertisedSize!}],
     }]);
     if(uri.pathSegments.last==tag)return json({
       'ref':'refs/tags/$tag','object':{'type':'commit','sha':wrongTag?'c'*40:commit},
@@ -156,7 +158,67 @@ void main(){
         fixture.corrupt=false;native.signed=false;
         expect(await attempt(),PrivateUpdateState.invalid);
         expect(native.launches,0);
+        if(platform==CoderPlatform.android)expect(await root.list().toList(),isEmpty);
       });
+
+      if(platform==CoderPlatform.android){
+        test('Android size cap rejects oversize metadata before manifest/download',()async{
+          fixture.advertisedSize=CoderPrivateFeedConfig.androidPublicMaximumBytes+1;
+          expect(await session.check(installed),isNot(PrivateUpdateState.candidate));
+          expect(fixture.seen.any((u)=>u.toString()=='$api/releases/assets/101'),isFalse);
+          expect(fixture.downloads,0);
+          expect(await root.list().toList(),isEmpty);
+          fixture.advertisedSize=CoderPrivateFeedConfig.androidPublicMaximumBytes;
+          expect(await session.check(installed),PrivateUpdateState.candidate);
+          final receipt=session.candidate!;
+          expect(receipt.size,CoderPrivateFeedConfig.androidPublicMaximumBytes);
+          fixture.advertisedSize=CoderPrivateFeedConfig.androidPublicMaximumBytes+1;
+          expect(await session.install(receipt,installed,confirmed:true),isNot(PrivateUpdateState.launchRequested));
+          expect(fixture.downloads,0);
+          expect(await root.list().toList(),isEmpty);
+        });
+        test('Android denied handoff discards owned stage; uncertain handoff retains it',()async{
+          final foreign=File('${root.path}${Platform.pathSeparator}keep.txt');
+          await foreign.writeAsString('not an installer');
+          native.launchAllowed=false;
+          expect(await session.check(installed),PrivateUpdateState.candidate);
+          expect(await session.install(session.candidate!,installed,confirmed:true),PrivateUpdateState.unavailable);
+          expect((await root.list().toList()).map((e)=>e.path),[foreign.path]);
+          native.launchThrows=true;
+          expect(await session.check(installed),PrivateUpdateState.candidate);
+          expect(await session.install(session.candidate!,installed,confirmed:true),PrivateUpdateState.unavailable);
+          expect(await root.list().toList(),hasLength(2));
+          expect(await foreign.readAsString(),'not an installer');
+        });
+        test('only an exact issued file can be discarded; foreign neighbor survives',()async{
+          final feed=session.feed as CoderPublicGitHubFeed;
+          await feed.readManifest(config.manifestUri,maximumBytes:8192);
+          final issued=await feed.download(Uri.parse(fixture.url),exactName:fixture.name,
+            maximumBytes:fixture.bytes.length);
+          final neighbor=File('${issued.parent.path}${Platform.pathSeparator}keep.txt');
+          await neighbor.writeAsString('keep');
+          await feed.finishCandidate(File(issued.path),keepForInstaller:false);
+          expect(await issued.exists(),isTrue);
+          await feed.finishCandidate(issued,keepForInstaller:false);
+          expect(await issued.exists(),isFalse);
+          expect(await neighbor.readAsString(),'keep');
+          expect(await neighbor.parent.exists(),isTrue);
+        });
+        if(!Platform.isWindows)test('replaced candidate symlink is never followed or removed',()async{
+          final feed=session.feed as CoderPublicGitHubFeed;
+          await feed.readManifest(config.manifestUri,maximumBytes:8192);
+          final issued=await feed.download(Uri.parse(fixture.url),exactName:fixture.name,
+            maximumBytes:fixture.bytes.length);
+          final foreign=File('${root.path}${Platform.pathSeparator}keep.txt');
+          await foreign.writeAsString('keep');
+          await issued.delete();
+          final link=Link(issued.path);
+          await link.create(foreign.path);
+          await feed.finishCandidate(issued,keepForInstaller:false);
+          expect(await link.exists(),isTrue);
+          expect(await foreign.readAsString(),'keep');
+        });
+      }
 
       test('rollback build cannot yield candidate',()async{
         fixture.build=1;

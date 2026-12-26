@@ -16,6 +16,13 @@ abstract interface class CoderPrivateFeed {
     required int maximumBytes});
 }
 
+/// Optional lifecycle restricted to the transport's own issued staging.
+/// keepForInstaller covers an actual OR uncertain OS handoff; callers must
+/// not remove bytes until a qualified native installer lifecycle retires them.
+abstract interface class CoderStagedCandidateLifecycle {
+  Future<void> finishCandidate(File candidate,{required bool keepForInstaller});
+}
+
 class CoderNativeIdentity {
   const CoderNativeIdentity({required this.target,required this.version,
     required this.build,required this.signerSha256,required this.osTrusted});
@@ -51,6 +58,9 @@ class CoderPrivateFeedConfig {
   final CoderPlatform platform;
   final String signerSha256;
   static const repository='pilialvu75-hue/AIVEXUS-AI-Coder-Pilot';
+  static const androidPublicMaximumBytes=256*1024*1024;
+  int get publicMaximumBytes=>platform==CoderPlatform.android
+    ?androidPublicMaximumBytes:2000000000;
   String get target => platform==CoderPlatform.android
     ? 'dev.aivexus.aivexus_ai_coder'
     : '196F552C-AD0D-42C5-9D10-3464E08E9C0B';
@@ -119,6 +129,8 @@ class CoderPrivateUpdateSession {
         decoded['source_commit'] is! String||!_commit(decoded['source_commit'] as String)||
         decoded['signer_sha256']!=config.signerSha256||
         decoded['channel']!='beta')return PrivateUpdateState.invalid;
+      if(config.usesPublicGithub && (decoded['asset_size'] is! int ||
+          (decoded['asset_size'] as int)>config.publicMaximumBytes))return PrivateUpdateState.invalid;
       final name=config.platform==CoderPlatform.android?'apk':'windows';
       final policy=CoderReleasePolicy(platform:config.platform,
         channel:ReleaseChannel.beta,installedVersion:installed.version,
@@ -156,20 +168,33 @@ class CoderPrivateUpdateSession {
     // A launch or uncertain/failed install consumes this local offer; check
     // again rather than automatically retrying or claiming installation.
     _candidate=null;
+    File? staged;
+    var keepForInstaller=false;
     try{
       final build=int.tryParse(installed?.buildNumber??'');
       if(installed==null||build==null||
         !_matches(await native.installed(),installed.version,build))return PrivateUpdateState.unavailable;
       final file=await feed.download(receipt.url,exactName:receipt.name,maximumBytes:receipt.size);
+      staged=file;
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
       if(!_matches(await native.inspect(file),receipt.version,
         receipt.manifest.versionCode!))return PrivateUpdateState.invalid;
       // Re-read bytes after verification. Actual launch port must atomically
       // retain trusted staging and repeat OS signature/native package checks.
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
-      return await native.launch(file)
-        ?PrivateUpdateState.launchRequested:PrivateUpdateState.unavailable;
+      // A thrown/uncertain native handoff must never cause premature deletion.
+      keepForInstaller=true;
+      final launched=await native.launch(file);
+      keepForInstaller=launched;
+      return launched?PrivateUpdateState.launchRequested:PrivateUpdateState.unavailable;
     } catch(_){return PrivateUpdateState.unavailable;}
-    finally{_busy=false;}
+    finally{
+      final lifecycle=feed;
+      if(staged!=null&&lifecycle is CoderStagedCandidateLifecycle){
+        try{await lifecycle.finishCandidate(staged,keepForInstaller:keepForInstaller);}
+        catch(_){/* Never touch unrelated files or report installation success. */}
+      }
+      _busy=false;
+    }
   }
 }

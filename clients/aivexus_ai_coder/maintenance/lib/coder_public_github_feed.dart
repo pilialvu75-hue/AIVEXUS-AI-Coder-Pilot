@@ -8,7 +8,7 @@ import 'coder_release_policy.dart';
 
 /// Public release distribution only. No account, cookies, PAT, owner-only
 /// services, generic GitHub client, paid API, or automatic installation.
-class CoderPublicGitHubFeed implements CoderPrivateFeed {
+class CoderPublicGitHubFeed implements CoderPrivateFeed,CoderStagedCandidateLifecycle {
   CoderPublicGitHubFeed({required this.config,required this.privateStagingRoot,
     CoderHttpGet? get}):_get=get??coderHttpsGet {
     if(!config.usesPublicGithub)throw const FormatException('Public release configuration required');
@@ -24,6 +24,7 @@ class CoderPublicGitHubFeed implements CoderPrivateFeed {
   static const _idle=Duration(seconds:20);
   static const _whole=Duration(minutes:15);
   _Offer? _offer;
+  final _issued=Map<File,Directory>.identity();
 
   bool _exact(RegExp pattern,String text)=>pattern.firstMatch(text)?.end==text.length;
   bool _sha(Object? value,int n)=>value is String&&value.length==n&&
@@ -166,7 +167,7 @@ class CoderPublicGitHubFeed implements CoderPrivateFeed {
     final installerName=config.platform==CoderPlatform.android?'app-release.apk':
       'AIVEXUS-AI-Coder-${latest.version}-x64-Setup.exe';
     final manifestName='ai-coder-${config.platform.name}-beta.json';
-    final asset=_asset(assets,installerName,tag,2000000000);
+    final asset=_asset(assets,installerName,tag,config.publicMaximumBytes);
     final manifest=_asset(assets,manifestName,tag,8192);
     if(asset.id==manifest.id||asset.size<65536)_reject();
     final raw=await _manifest(manifest);
@@ -203,6 +204,7 @@ class CoderPublicGitHubFeed implements CoderPrivateFeed {
     final prior=_offer;
     _offer=null;
     if(prior==null||exactName!=prior.asset.name||maximumBytes!=prior.asset.size||
+      maximumBytes>config.publicMaximumBytes||
       exactUri.toString()!='${config.assetRoot}${prior.tag}/${prior.asset.name}')_reject();
     // Re-fetch release/manifest/tag immediately before download, rejecting
     // any changed asset ID, digest, manifest, or newer selection.
@@ -214,6 +216,7 @@ class CoderPublicGitHubFeed implements CoderPrivateFeed {
     final r=await _assetResponse(fresh.asset);
     Directory? stage;
     RandomAccessFile? writer;
+    File? owned;
     try{
       final mime=r.contentType?.split(';').first.trim().toLowerCase();
       if(!const {'application/octet-stream','application/vnd.android.package-archive',
@@ -221,16 +224,53 @@ class CoderPublicGitHubFeed implements CoderPrivateFeed {
       stage=await root.createTemp('public-candidate-');
       final file=File('${stage.path}${Platform.pathSeparator}$exactName');
       await file.create(exclusive:true);
+      owned=file;
       final opened=await file.open(mode:FileMode.writeOnly);writer=opened;
       await _read(r,maximumBytes,(chunk)async{await opened.writeFrom(chunk);},exact:maximumBytes);
       await opened.flush();await opened.close();writer=null;
       if((await sha256.bind(file.openRead()).first).toString()!=fresh.asset.digest)_reject();
+      _issued[file]=stage;
       return file;
     }catch(_){
       if(writer!=null)await writer.close();
-      if(stage!=null)await stage.delete(recursive:true);
+      if(stage!=null){
+        if(config.platform==CoderPlatform.android){
+          await _discardAndroidStage(stage,owned);
+        }else{await stage.delete(recursive:true);}
+      }
       rethrow;
     }finally{r.close();}
+  }
+
+  /// Only the exact File object issued by this transport owns this cleanup.
+  /// Never recurse or follow a replaced path; leave ambiguous data untouched.
+  @override Future<void> finishCandidate(File candidate,{required bool keepForInstaller})async{
+    final stage=_issued.remove(candidate);
+    if(stage==null||keepForInstaller||config.platform!=CoderPlatform.android)return;
+    await _discardAndroidStage(stage,candidate);
+  }
+
+  Future<void> _discardAndroidStage(Directory stage,File? candidate)async{
+    try{
+      final root=privateStagingRoot.absolute,parent=stage.absolute;
+      if(parent.parent.path!=root.path||
+          (candidate!=null&&candidate.parent.absolute.path!=parent.path)||
+          !parent.uri.pathSegments.where((x)=>x.isNotEmpty).last.startsWith('public-candidate-')||
+          (candidate!=null&&candidate.uri.pathSegments.last!='app-release.apk')||
+          await FileSystemEntity.type(root.path,followLinks:false)!=FileSystemEntityType.directory||
+          await FileSystemEntity.type(parent.path,followLinks:false)!=FileSystemEntityType.directory||
+          await root.resolveSymbolicLinks()!=root.path||
+          await parent.resolveSymbolicLinks()!=parent.path)return;
+      if(candidate!=null){
+        final type=await FileSystemEntity.type(candidate.path,followLinks:false);
+        if(type==FileSystemEntityType.file){
+          if(await candidate.resolveSymbolicLinks()!=candidate.absolute.path)return;
+          await candidate.delete();
+        }else if(type!=FileSystemEntityType.notFound){return;}
+      }
+      // Only remove the now empty candidate directory. Foreign files survive.
+      if(await parent.list(followLinks:false).isEmpty)await parent.delete();
+    }catch(_){/* Ambiguous/replaced/unavailable staging is deliberately retained. */}
   }
 }
 class _Asset{
