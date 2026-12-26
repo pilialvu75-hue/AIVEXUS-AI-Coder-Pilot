@@ -99,6 +99,7 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
   @override Future<bool> launch(File exactFile)async{
     final prior=_verified;_verified=null;
     if(prior==null||prior.path!=exactFile.absolute.path)return false;
+    final Map<String,Object> arguments;
     try{
       final again=await _inspect(exactFile);
       if(again==null||again.digest!=prior.digest||again.size!=prior.size||
@@ -108,11 +109,18 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
       // Actual native implementation consumes it and fails closed (hold),
       // without a URI grant or installer intent. A future qualified host must
       // copy/hash/fsync an immutable OS session before requesting approval.
-      return await _channel.invokeMethod<bool>('openApkInstaller',{
+      arguments={
         'apkPath':prior.path,'fileSha256':prior.digest,'nonce':again.nonce,
         'signerSha256':prior.identity.signerSha256,
         'versionName':prior.identity.version,'versionCode':prior.identity.build,
-      })==true;
+      };
     }catch(_){return false;}
+    // Only an explicit native false means rejection before handoff. Once
+    // invoked, missing/failed replies cannot establish that the OS did not
+    // accept the installer. Propagate uncertainty so the coordinator retains
+    // protected staging; do not retry or report success.
+    final launched=await _channel.invokeMethod<bool>('openApkInstaller',arguments);
+    if(launched==null)throw StateError('Native installer handoff uncertain');
+    return launched;
   }
 }

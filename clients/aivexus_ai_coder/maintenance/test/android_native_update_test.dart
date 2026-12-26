@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,31 @@ class NoFeed implements CoderPrivateFeed{
     required int maximumBytes})async=>throw StateError('Not used');
 }
 
+// The session exercises the production lifecycle contract; fake transport
+// records the retention decision rather than altering real files.
+class LifecycleFeed implements CoderPrivateFeed,CoderStagedCandidateLifecycle{
+  LifecycleFeed(this.config,this.apk,this.bytes);
+  final CoderPrivateFeedConfig config;
+  final File apk;
+  final List<int> bytes;
+  final retention=<bool>[];
+  @override Future<String> readManifest(Uri exactUri,{required int maximumBytes})async=>jsonEncode({
+    'schema':1,'repository':CoderPrivateFeedConfig.repository,
+    'platform':'android','target':config.target,
+    'source_commit':'c'*40,'signer_sha256':config.signerSha256,
+    'version':'0.1.1-beta.1','versionCode':2,'channel':'beta','min_supported':'0.1.0',
+    'asset_url':'${config.assetRoot}v0.1.1-beta.1+2/app-release.apk',
+    'asset_name':'app-release.apk','asset_size':bytes.length,
+    'asset_sha256':sha256.convert(bytes).toString(),
+  });
+  @override Future<File> download(Uri exactUri,{required String exactName,
+    required int maximumBytes})async=>apk;
+  @override Future<void> finishCandidate(File candidate,{required bool keepForInstaller})async{
+    expect(candidate.path,apk.path);
+    retention.add(keepForInstaller);
+  }
+}
+
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel=MethodChannel('dev.aivexus.aivexus_ai_coder/update');
@@ -31,6 +57,7 @@ void main(){
   Map<String,dynamic>? appProof,candidateProof;
   final launches=<Map<dynamic,dynamic>>[];
   bool launchAllowed=true;
+  String? uncertainLaunch;
   const nonce='12345678-1234-1234-1234-123456789abc';
   var verifyCalls=0;
   String nonceFor(int sequence)=>'12345678-1234-1234-1234-${sequence.toString().padLeft(12,'0')}';
@@ -52,7 +79,7 @@ void main(){
     await apk.writeAsBytes([4,5,6]);
     config=CoderPrivateFeedConfig.publicGithub(platform:CoderPlatform.android,signerSha256:signer);
     port=CoderAndroidNativeUpdatePort(config:config,privateStagingRoot:root,channel:channel);
-    appProof=proof();candidateProof=proof(candidate:true);launches.clear();launchAllowed=true;verifyCalls=0;
+    appProof=proof();candidateProof=proof(candidate:true);launches.clear();launchAllowed=true;uncertainLaunch=null;verifyCalls=0;
     messenger.setMockMethodCallHandler(channel,(call)async{
       switch(call.method){
         case 'stagingRoot':return root.path;
@@ -63,6 +90,8 @@ void main(){
           return proof==null?null:{...proof,if(proof['nonce']==nonce)'nonce':nonceFor(verifyCalls)};
         case 'openApkInstaller':
           launches.add(Map<dynamic,dynamic>.from(call.arguments as Map));
+          if(uncertainLaunch=='exception')throw PlatformException(code:'handoff-reply-lost');
+          if(uncertainLaunch=='null')return null;
           return launchAllowed;
       }
       throw PlatformException(code:'unexpected');
@@ -123,6 +152,26 @@ void main(){
     expect(await port.launch(apk),isFalse);
     expect(await port.launch(apk),isFalse);
     expect(launches,hasLength(1));
+  });
+  test('explicit refusal retires staging; lost or null handoff keeps it without success',()async{
+    final bytes=List<int>.filled(65536,6);
+    await apk.writeAsBytes(bytes);
+    candidateProof={...proof(candidate:true),'sizeBytes':bytes.length,
+      'fileSha256':sha256.convert(bytes).toString()};
+    final feed=LifecycleFeed(config,apk,bytes);
+    final session=CoderPrivateUpdateSession(config:config,feed:feed,native:port);
+    const installed=CoderInstalledVersion('0.1.0','1');
+    launchAllowed=false;
+    for(final mode in <String?>[null,'null','exception']){
+      uncertainLaunch=mode;
+      expect(await session.check(installed),PrivateUpdateState.candidate);
+      expect(await session.install(session.candidate!,installed,confirmed:true),
+        PrivateUpdateState.unavailable);
+      expect(session.candidate,isNull);
+      expect(await port.launch(apk),isFalse);
+    }
+    expect(feed.retention,[false,true,true]);
+    expect(launches,hasLength(3));
   });
   testWidgets('Settings with unverified Android signer never reads the feed',(tester)async{
     appProof=proof(fingerprint:'b'*64);
