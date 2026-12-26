@@ -191,7 +191,7 @@ class CoderPrivateUpdateSession {
     finally{
       final lifecycle=feed;
       if(staged!=null&&lifecycle is CoderStagedCandidateLifecycle){
-        try{await lifecycle.finishCandidate(staged,keepForInstaller:keepForInstaller);}
+        try{await (lifecycle as CoderStagedCandidateLifecycle).finishCandidate(staged,keepForInstaller:keepForInstaller);}
         catch(_){/* Never touch unrelated files or report installation success. */}
       }
       _busy=false;
