@@ -217,7 +217,7 @@ void main(){
       expect(predecessor,isNotNull);
       expect(await port.inspect(setup),isNotNull); // identity, not launch authorization
       expect(await port.launchBound(setup,predecessor:predecessor!),isFalse);
-      expect(await port.launchBound(setup,predecessor:predecessor!),isFalse);
+      expect(await port.launchBound(setup,predecessor:predecessor),isFalse);
       expect(launcher.launches,0);
     }
     appProof=proof();
