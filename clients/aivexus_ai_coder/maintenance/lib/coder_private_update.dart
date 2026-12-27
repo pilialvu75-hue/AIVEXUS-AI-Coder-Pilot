@@ -41,6 +41,13 @@ abstract interface class CoderNativeUpdatePort {
   Future<bool> launch(File exactFile);
 }
 
+/// Optional native handoff bound to the exact predecessor accepted by the
+/// coordinator. The port must consume its one-use inspected receipt and compare
+/// this identity again after native Setup verification, before requesting launch.
+abstract interface class CoderPredecessorBoundLaunchPort {
+  Future<bool> launchBound(File exactFile,{required CoderNativeIdentity predecessor});
+}
+
 class CoderPrivateFeedConfig {
   CoderPrivateFeedConfig({required this.origin, required this.platform,
     required this.signerSha256}) : usesPublicGithub=false {
@@ -192,11 +199,15 @@ class CoderPrivateUpdateSession {
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
       // An external update during download/inspection invalidates the consent
       // for this exact predecessor. Never reuse the offer or downgrade it.
-      if(!_matches(await native.installed(),receipt._installedVersion,receipt._installedBuild))
+      final predecessor=await native.installed();
+      if(!_matches(predecessor,receipt._installedVersion,receipt._installedBuild))
         return PrivateUpdateState.unavailable;
       // A thrown/uncertain native handoff must never cause premature deletion.
       keepForInstaller=true;
-      final launched=await native.launch(file);
+      final port=native;
+      final launched=port is CoderPredecessorBoundLaunchPort
+        ?await (port as CoderPredecessorBoundLaunchPort).launchBound(file,predecessor:predecessor!)
+        :await port.launch(file);
       keepForInstaller=launched;
       return launched?PrivateUpdateState.launchRequested:PrivateUpdateState.unavailable;
     } catch(_){return PrivateUpdateState.unavailable;}

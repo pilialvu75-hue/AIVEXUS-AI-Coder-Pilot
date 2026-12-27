@@ -108,7 +108,7 @@ try {
 /// Strict Windows host adapter: no trusted signer is supplied by default.
 /// The configured SHA-256 pin must be approved independently, NOT learned
 /// from the manifest, current unsigned app, or first downloaded package.
-class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort {
+class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort,CoderPredecessorBoundLaunchPort {
   CoderWindowsNativeUpdatePort({required this.config,required this.privateStagingRoot,
     File? installedFile,Future<WindowsPeProof?> Function(File)? reader,
     WindowsUpdateInstallerPort? installer})
@@ -127,7 +127,13 @@ class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort {
   // Inno version resources are fixed-width (60 chars); use the full
   // GUID in a short marker and ignore trailing ASCII padding only.
   static const setupDescription='AIVEXUS Coder Setup $target';
-  ({String path,String digest,CoderNativeIdentity identity})? _verified;
+  ({String path,String digest,CoderNativeIdentity identity,
+    CoderNativeIdentity predecessor})? _verified;
+
+  static bool _sameTrustedIdentity(CoderNativeIdentity? actual,
+      CoderNativeIdentity expected)=>actual!=null&&actual.osTrusted&&expected.osTrusted&&
+    actual.target==expected.target&&actual.version==expected.version&&
+    actual.build==expected.build&&actual.signerSha256==expected.signerSha256;
 
   Future<bool> _regular(File file)async=>
     await FileSystemEntity.type(file.path,followLinks:false)==FileSystemEntityType.file;
@@ -168,24 +174,43 @@ class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort {
     _verified=null;
     try{
       if(!await _staged(exactFile))return null;
+      // Bind this one-use inspection to the current trusted predecessor. The
+      // session passes its explicitly accepted predecessor to launchBound.
+      // An inspect-time identity different from that acceptance cannot launch.
+      final predecessor=await installed();
+      if(predecessor==null)return null;
       final identity=await _identity(exactFile,setup:true);
       if(identity==null)return null;
       _verified=(path:exactFile.absolute.path,
-        digest:(await sha256.bind(exactFile.openRead()).first).toString(),identity:identity);
+        digest:(await sha256.bind(exactFile.openRead()).first).toString(),
+        identity:identity,predecessor:predecessor);
       return identity;
     }catch(_){return null;}
   }
 
+  // Windows must not accept a handoff without the coordinator's explicitly
+  // accepted predecessor. Even an unbound attempt consumes the local receipt.
   @override Future<bool> launch(File exactFile) async {
+    _verified=null;
+    return false;
+  }
+
+  @override Future<bool> launchBound(File exactFile,{required CoderNativeIdentity predecessor}) async {
     final prior=_verified;_verified=null;
-    if(prior==null||exactFile.absolute.path!=prior.path)return false;
+    if(prior==null||exactFile.absolute.path!=prior.path||
+      !_sameTrustedIdentity(prior.predecessor,predecessor))return false;
     try{
       if(!await _staged(exactFile))return false;
       final again=await _identity(exactFile,setup:true);
-      if(again==null||again.target!=prior.identity.target||
-        again.version!=prior.identity.version||again.build!=prior.identity.build||
-        again.signerSha256!=prior.identity.signerSha256)return false;
+      if(!_sameTrustedIdentity(again,prior.identity))return false;
       if((await sha256.bind(exactFile.openRead()).first).toString()!=prior.digest)return false;
+      // Native setup verification and hashing can await after the session's
+      // own predecessor check. Fail closed if the signed installed identity
+      // changed or became unavailable during that window, before handoff.
+      if(!_sameTrustedIdentity(await installed(),predecessor))return false;
+      // This remains a path-based handoff, not an atomic OS file lease or an
+      // installer-side predecessor lock. Do not commission production install
+      // until those remaining races are closed and physically qualified.
       // Original launcher invokes normal installer UI/OS consent. It must not
       // close or restart an unrelated app or bypass Windows security.
       return await _installer.launch(exactFile.path);
