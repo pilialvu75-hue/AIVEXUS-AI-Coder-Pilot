@@ -12,7 +12,7 @@ import 'coder_release_policy.dart';
 /// There is deliberately no default configured session or trusted signer.
 /// Native PackageManager inspects installed and candidate identity; Android's
 /// normal installer remains authoritative for actual installation.
-class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
+class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort,CoderPredecessorBoundLaunchPort {
   CoderAndroidNativeUpdatePort({required this.config,required this.privateStagingRoot,
     MethodChannel? channel}):_channel=channel??const MethodChannel(
       'dev.aivexus.aivexus_ai_coder/update'){
@@ -27,7 +27,8 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
   static const maximumBytes=CoderPrivateFeedConfig.androidPublicMaximumBytes;
   static final _nonce=RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$');
   static final _version=RegExp(r'^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-beta\.\d{1,4})?$');
-  ({String path,String digest,int size,CoderNativeIdentity identity})? _verified;
+  ({String path,String digest,int size,CoderNativeIdentity identity,
+    CoderNativeIdentity predecessor})? _verified;
 
   /// Call only from an explicitly commissioned host. Does not check network,
   /// request Android permission, or start a session.
@@ -53,6 +54,11 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
       signerSha256:config.signerSha256,osTrusted:true);
   }
 
+  bool _sameTrustedIdentity(CoderNativeIdentity? left,CoderNativeIdentity right)=>
+    left!=null&&left.osTrusted&&right.osTrusted&&
+    left.target==right.target&&left.version==right.version&&
+    left.build==right.build&&left.signerSha256==right.signerSha256;
+
   Future<bool> _staged(File file)async{
     final root=privateStagingRoot.absolute,parent=file.parent.absolute;
     return file.uri.pathSegments.last=='app-release.apk'&&
@@ -67,13 +73,21 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
     catch(_){return null;}
   }
 
-  Future<({CoderNativeIdentity identity,String digest,int size,String nonce})?> _inspect(File file)async{
+  Future<({CoderNativeIdentity identity,CoderNativeIdentity predecessor,
+    String digest,int size,String nonce})?> _inspect(File file)async{
     if(!await _staged(file))return null;
     final current=await installed();
     if(current==null)return null;
     final value=await _channel.invokeMapMethod<String,dynamic>('verifyApk',{'apkPath':file.absolute.path});
     if(value==null)return null;
     final candidate=_identity(value);
+    final nativePredecessor=_identity({
+      'packageName':target,
+      'versionName':value['predecessorVersionName'],
+      'versionCode':value['predecessorVersionCode'],
+      'signatureSha256':value['predecessorSignerSha256'],
+    });
+    if(!_sameTrustedIdentity(nativePredecessor,current))return null;
     final nonce=value['nonce'];
     if(nonce is! String||_nonce.firstMatch(nonce)?.end!=nonce.length||
       candidate==null||candidate.build<=current.build||
@@ -82,7 +96,8 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
     final size=await file.length();
     final digest=(await sha256.bind(file.openRead()).first).toString();
     if(value['sizeBytes']!=size||value['fileSha256']!=digest)return null;
-    return (identity:candidate,digest:digest,size:size,nonce:nonce);
+    if(!_sameTrustedIdentity(await installed(),current))return null;
+    return (identity:candidate,predecessor:current,digest:digest,size:size,nonce:nonce);
   }
 
   @override Future<CoderNativeIdentity?> inspect(File exactFile)async{
@@ -91,20 +106,29 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
       final result=await _inspect(exactFile);
       if(result==null)return null;
       _verified=(path:exactFile.absolute.path,digest:result.digest,size:result.size,
-        identity:result.identity);
+        identity:result.identity,predecessor:result.predecessor);
       return result.identity;
     }catch(_){return null;}
   }
 
+  // No handoff without the exact predecessor accepted by the coordinator.
+  // An unbound request consumes the local inspection receipt.
   @override Future<bool> launch(File exactFile)async{
+    _verified=null;
+    return false;
+  }
+
+  @override Future<bool> launchBound(File exactFile,{required CoderNativeIdentity predecessor})async{
     final prior=_verified;_verified=null;
-    if(prior==null||prior.path!=exactFile.absolute.path)return false;
+    if(prior==null||prior.path!=exactFile.absolute.path||
+      !_sameTrustedIdentity(prior.predecessor,predecessor))return false;
     final Map<String,Object> arguments;
     try{
       final again=await _inspect(exactFile);
       if(again==null||again.digest!=prior.digest||again.size!=prior.size||
           again.identity.version!=prior.identity.version||again.identity.build!=prior.identity.build||
-          again.identity.signerSha256!=prior.identity.signerSha256)return false;
+          again.identity.signerSha256!=prior.identity.signerSha256||
+          !_sameTrustedIdentity(again.predecessor,predecessor))return false;
       // Send the newest native one-shot proof for the matching bytes.
       // Actual native implementation consumes it and fails closed (hold),
       // without a URI grant or installer intent. A future qualified host must
@@ -113,6 +137,8 @@ class CoderAndroidNativeUpdatePort implements CoderNativeUpdatePort {
         'apkPath':prior.path,'fileSha256':prior.digest,'nonce':again.nonce,
         'signerSha256':prior.identity.signerSha256,
         'versionName':prior.identity.version,'versionCode':prior.identity.build,
+        'predecessorVersionName':predecessor.version,'predecessorVersionCode':predecessor.build,
+        'predecessorSignerSha256':predecessor.signerSha256,
       };
     }catch(_){return false;}
     // Only an explicit native false means rejection before handoff. Once

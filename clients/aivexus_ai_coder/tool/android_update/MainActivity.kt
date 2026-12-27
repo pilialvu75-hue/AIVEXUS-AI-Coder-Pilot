@@ -82,8 +82,19 @@ class MainActivity : FlutterActivity() {
                                 call.argument<String>("signerSha256") == proof.values["signatureSha256"] &&
                                 call.argument<String>("fileSha256") == proof.values["fileSha256"] &&
                                 call.argument<String>("versionName") == proof.values["versionName"] &&
-                                call.argument<Number>("versionCode")?.toLong() == proof.values["versionCode"]
-                            if (!matched) {
+                                call.argument<Number>("versionCode")?.toLong() == proof.values["versionCode"] &&
+                                call.argument<String>("predecessorVersionName") == proof.values["predecessorVersionName"] &&
+                                call.argument<Number>("predecessorVersionCode")?.toLong() == proof.values["predecessorVersionCode"] &&
+                                call.argument<String>("predecessorSignerSha256") == proof.values["predecessorSignerSha256"]
+                            if (!matched || proof == null) {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            val fresh = identity(installed())
+                            if (fresh == null ||
+                                fresh["versionName"] != proof.values["predecessorVersionName"] ||
+                                fresh["versionCode"] != proof.values["predecessorVersionCode"] ||
+                                fresh["signatureSha256"] != proof.values["predecessorSignerSha256"]) {
                                 result.success(false)
                                 return@setMethodCallHandler
                             }
@@ -146,7 +157,10 @@ class MainActivity : FlutterActivity() {
         if (proof["signatureSha256"] != current["signatureSha256"] ||
             (proof["versionCode"] as Long) <= (current["versionCode"] as Long)) return null
         return proof + mapOf("fileSha256" to digest(file), "sizeBytes" to file.length(),
-            "valid" to true, "hasSplitConfig" to false)
+            "valid" to true, "hasSplitConfig" to false,
+            "predecessorVersionName" to requireNotNull(current["versionName"]),
+            "predecessorVersionCode" to requireNotNull(current["versionCode"]),
+            "predecessorSignerSha256" to requireNotNull(current["signatureSha256"]))
     }
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }

@@ -60,6 +60,9 @@ void main(){
   String? uncertainLaunch;
   const nonce='12345678-1234-1234-1234-123456789abc';
   var verifyCalls=0;
+  int? changeInstalledOnVerify;
+  CoderNativeIdentity accepted()=>CoderNativeIdentity(target:CoderAndroidNativeUpdatePort.target,
+    version:'0.1.0',build:1,signerSha256:signer,osTrusted:true);
   String nonceFor(int sequence)=>'12345678-1234-1234-1234-${sequence.toString().padLeft(12,'0')}';
 
   Map<String,dynamic> proof({bool candidate=false,String? fingerprint,
@@ -79,15 +82,23 @@ void main(){
     await apk.writeAsBytes([4,5,6]);
     config=CoderPrivateFeedConfig.publicGithub(platform:CoderPlatform.android,signerSha256:signer);
     port=CoderAndroidNativeUpdatePort(config:config,privateStagingRoot:root,channel:channel);
-    appProof=proof();candidateProof=proof(candidate:true);launches.clear();launchAllowed=true;uncertainLaunch=null;verifyCalls=0;
+    appProof=proof();candidateProof=proof(candidate:true);launches.clear();launchAllowed=true;uncertainLaunch=null;verifyCalls=0;changeInstalledOnVerify=null;
     messenger.setMockMethodCallHandler(channel,(call)async{
       switch(call.method){
         case 'stagingRoot':return root.path;
         case 'getInstallDiagnostics':return appProof;
         case 'verifyApk':
           verifyCalls++;
-          final proof=candidateProof;
-          return proof==null?null:{...proof,if(proof['nonce']==nonce)'nonce':nonceFor(verifyCalls)};
+          final candidate=candidateProof;
+          final current=appProof;
+          if(changeInstalledOnVerify==verifyCalls){
+            appProof=proof(version:'0.1.1',build:2);
+          }
+          return candidate==null||current==null?null:{
+            'predecessorVersionName':current['versionName'],
+            'predecessorVersionCode':current['versionCode'],
+            'predecessorSignerSha256':current['signatureSha256'],
+            ...candidate,if(candidate['nonce']==nonce)'nonce':nonceFor(verifyCalls)};
         case 'openApkInstaller':
           launches.add(Map<dynamic,dynamic>.from(call.arguments as Map));
           if(uncertainLaunch=='exception')throw PlatformException(code:'handoff-reply-lost');
@@ -107,10 +118,11 @@ void main(){
     expect((await port.installed())?.version,'0.1.0');
     expect(await port.launch(apk),isFalse);
     expect((await port.inspect(apk))?.version,'0.1.1-beta.1');
-    expect(await port.launch(apk),isTrue);
-    expect(await port.launch(apk),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isTrue);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     expect(launches.single,{'apkPath':apk.absolute.path,'fileSha256':sha256.convert([4,5,6]).toString(),
-      'signerSha256':signer,'versionName':'0.1.1-beta.1','versionCode':2,'nonce':nonceFor(2)});
+      'signerSha256':signer,'versionName':'0.1.1-beta.1','versionCode':2,'nonce':nonceFor(2),
+      'predecessorVersionName':'0.1.0','predecessorVersionCode':1,'predecessorSignerSha256':signer});
   });
   test('missing, wrong signer, package, split, equal and downgraded APKs fail closed',()async{
     for(final value in <Map<String,dynamic>?>[
@@ -124,10 +136,13 @@ void main(){
       {...proof(candidate:true),'sizeBytes':7},
       {...proof(candidate:true),'nonce':'invalid'},
       proof(candidate:true,build:2100000001),
+      {...proof(candidate:true),'predecessorVersionCode':999},
+      {...proof(candidate:true),'predecessorSignerSha256':'b'*64},
+      {...proof(candidate:true),'predecessorVersionName':null},
     ]){
       candidateProof=value;
       expect(await port.inspect(apk),isNull);
-      expect(await port.launch(apk),isFalse);
+      expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     }
     candidateProof=proof(candidate:true);appProof=null;
     expect(await port.installed(),isNull);
@@ -137,11 +152,11 @@ void main(){
   test('changed bytes/identity, foreign path and denied installer cannot replay',()async{
     expect(await port.inspect(apk),isNotNull);
     await apk.writeAsBytes([9,9,9]);
-    expect(await port.launch(apk),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     await apk.writeAsBytes([4,5,6]);
     expect(await port.inspect(apk),isNotNull);
     candidateProof=proof(candidate:true,build:3);
-    expect(await port.launch(apk),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     candidateProof=proof(candidate:true);
     final outside=File('${root.path}${Platform.pathSeparator}app-release.apk');
     await outside.writeAsBytes([4,5,6]);
@@ -149,9 +164,33 @@ void main(){
     expect(launches,isEmpty);
     expect(await port.inspect(apk),isNotNull);
     launchAllowed=false;
-    expect(await port.launch(apk),isFalse);
-    expect(await port.launch(apk),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     expect(launches,hasLength(1));
+  });
+  test('stale predecessor changes during second verify; no open and local receipt consumed',()async{
+    candidateProof=proof(candidate:true,version:'0.1.2',build:3);
+    expect(await port.inspect(apk),isNotNull);
+    changeInstalledOnVerify=2;
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
+    expect(verifyCalls,2);
+    expect(launches,isEmpty);
+    appProof=proof();
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
+    expect(verifyCalls,2);
+  });
+  test('unbound and mismatched accepted predecessor consume receipt',()async{
+    expect(await port.inspect(apk),isNotNull);
+    expect(await port.launch(apk),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
+    expect(verifyCalls,1);
+    expect(await port.inspect(apk),isNotNull);
+    final wrong=CoderNativeIdentity(target:CoderAndroidNativeUpdatePort.target,
+      version:'0.1.0',build:2,signerSha256:signer,osTrusted:true);
+    expect(await port.launchBound(apk,predecessor:wrong),isFalse);
+    expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
+    expect(verifyCalls,2);
+    expect(launches,isEmpty);
   });
   test('explicit refusal retires staging; lost or null handoff keeps it without success',()async{
     final bytes=List<int>.filled(65536,6);
@@ -168,7 +207,7 @@ void main(){
       expect(await session.install(session.candidate!,installed,confirmed:true),
         PrivateUpdateState.unavailable);
       expect(session.candidate,isNull);
-      expect(await port.launch(apk),isFalse);
+      expect(await port.launchBound(apk,predecessor:accepted()),isFalse);
     }
     expect(feed.retention,[false,true,true]);
     expect(launches,hasLength(3));
