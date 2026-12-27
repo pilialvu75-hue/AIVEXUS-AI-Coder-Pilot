@@ -80,11 +80,13 @@ enum PrivateUpdateState { unavailable,current,stale,candidate,invalid,launchRequ
 
 class CoderPrivateReceipt {
   const CoderPrivateReceipt._(this.manifest,this.version,this.sourceCommit,this.name,
-    this.url,this.size,this.sha256);
+    this.url,this.size,this.sha256,this._installedVersion,this._installedBuild);
   final UpdateManifest manifest;
   final String version,sourceCommit,name,sha256;
   final Uri url;
   final int size;
+  final String _installedVersion;
+  final int _installedBuild;
 }
 
 /// Coordinator intentionally has no singleton/global enable state. No installed
@@ -141,12 +143,17 @@ class CoderPrivateUpdateSession {
         '${name}_url':decoded['asset_url'],'${name}_file_name':decoded['asset_name'],
         '${name}_size_bytes':decoded['asset_size'],'${name}_sha256':decoded['asset_sha256'],
       }),commissioned:true);
+      // A valid manifest can still be stale against an external update
+      // or changed trust while the transport was awaited. Never display an
+      // offer (or current/stale status) for a different predecessor.
+      if(!_matches(await native.installed(),installed.version,build))
+        return PrivateUpdateState.unavailable;
       if(result.state==CoderUpdateState.current)return PrivateUpdateState.current;
       if(result.state==CoderUpdateState.stale)return PrivateUpdateState.stale;
       if(result.state!=CoderUpdateState.candidate)return PrivateUpdateState.invalid;
       _candidate=CoderPrivateReceipt._(result.manifest!,decoded['version'] as String,decoded['source_commit'] as String,
         decoded['asset_name'] as String,Uri.parse(decoded['asset_url'] as String),
-        decoded['asset_size'] as int,decoded['asset_sha256'] as String);
+        decoded['asset_size'] as int,decoded['asset_sha256'] as String,installed.version,build);
       return PrivateUpdateState.candidate;
     } catch(_){return PrivateUpdateState.unavailable;}
     finally{_busy=false;}
@@ -172,8 +179,9 @@ class CoderPrivateUpdateSession {
     var keepForInstaller=false;
     try{
       final build=int.tryParse(installed?.buildNumber??'');
-      if(installed==null||build==null||
-        !_matches(await native.installed(),installed.version,build))return PrivateUpdateState.unavailable;
+      if(installed==null||build==null||installed.version!=receipt._installedVersion||
+        build!=receipt._installedBuild||
+        !_matches(await native.installed(),receipt._installedVersion,receipt._installedBuild))return PrivateUpdateState.unavailable;
       final file=await feed.download(receipt.url,exactName:receipt.name,maximumBytes:receipt.size);
       staged=file;
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
@@ -182,6 +190,10 @@ class CoderPrivateUpdateSession {
       // Re-read bytes after verification. Actual launch port must atomically
       // retain trusted staging and repeat OS signature/native package checks.
       if(!await _matchesBytes(file,receipt))return PrivateUpdateState.invalid;
+      // An external update during download/inspection invalidates the consent
+      // for this exact predecessor. Never reuse the offer or downgrade it.
+      if(!_matches(await native.installed(),receipt._installedVersion,receipt._installedBuild))
+        return PrivateUpdateState.unavailable;
       // A thrown/uncertain native handoff must never cause premature deletion.
       keepForInstaller=true;
       final launched=await native.launch(file);

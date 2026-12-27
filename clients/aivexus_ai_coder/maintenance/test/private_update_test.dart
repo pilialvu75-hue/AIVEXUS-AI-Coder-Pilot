@@ -12,18 +12,26 @@ import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
 
 final signer='a'*64;
 const installed=CoderInstalledVersion('0.1.0','1');
-class Feed implements CoderPrivateFeed {
+class Feed implements CoderPrivateFeed,CoderStagedCandidateLifecycle {
   Feed(this.config,this.file);
   final CoderPrivateFeedConfig config;
   final File file;
   int reads=0,downloads=0;
   bool unavailable=false;
+  void Function()? onManifest;
+  void Function()? onDownload;
+  final finished=<bool>[];
+  @override Future<void> finishCandidate(File candidate,{required bool keepForInstaller}) async{
+    expect(candidate,file);
+    finished.add(keepForInstaller);
+  }
   Map<String,Object?> overrides={};
   @override Future<String> readManifest(Uri uri,{required int maximumBytes}) async{
     reads++;
     expect(uri,config.manifestUri);
     expect(maximumBytes,8192);
     if(unavailable)throw const FileSystemException('synthetic unavailable');
+    onManifest?.call();
     return jsonEncode({
       'schema':1,'repository':CoderPrivateFeedConfig.repository,
       'platform':config.platform.name,'target':config.target,
@@ -40,6 +48,7 @@ class Feed implements CoderPrivateFeed {
     downloads++;
     expect(uri.toString(),'${config.assetRoot}v0.1.1-beta.1+2/$exactName');
     expect(maximumBytes,65536);
+    onDownload?.call();
     return file;
   }
 }
@@ -49,8 +58,10 @@ class Native implements CoderNativeUpdatePort {
   int launches=0,inspections=0;
   String? wrongSigner,wrongTarget;
   bool trust=true,launchWorks=true,installedTrusted=true;
+  String installedVersion='0.1.0';
+  int installedBuild=1;
   @override Future<CoderNativeIdentity?> installed() async =>
-    CoderNativeIdentity(target:config.target,version:'0.1.0',build:1,
+    CoderNativeIdentity(target:config.target,version:installedVersion,build:installedBuild,
       signerSha256:signer,osTrusted:installedTrusted);
   @override Future<CoderNativeIdentity?> inspect(File exactFile) async {
     inspections++;
@@ -139,6 +150,85 @@ void main(){
       expect(native.inspections,1);
       expect(native.launches,1);
       expect(find.textContaining('versione non ancora verificata'),findsOneWidget);
+      expect(find.text('Versione installata: 0.1.0+1'),findsOneWidget);
+    });
+
+    test('$platform manifest result is withheld if predecessor changes during check',() async{
+      feed.onManifest=(){native.installedBuild=2;};
+      expect(await session.check(installed),PrivateUpdateState.unavailable);
+      expect(session.candidate,isNull);
+      expect(feed.downloads,0);
+      expect(native.launches,0);
+
+      native.installedBuild=1;
+      feed.onManifest=(){native.installedTrusted=false;};
+      expect(await session.check(installed),PrivateUpdateState.unavailable);
+      expect(session.candidate,isNull);
+      expect(feed.downloads,0);
+
+      native.installedTrusted=true;
+      feed.onManifest=null;
+      expect(await session.check(installed),PrivateUpdateState.candidate);
+      expect(session.candidate,isNotNull);
+      expect(feed.reads,3);
+      expect(native.launches,0);
+      final receipt=session.candidate!;
+      expect(await session.install(receipt,installed,confirmed:true),
+        PrivateUpdateState.launchRequested);
+      expect(feed.downloads,1);
+      expect(native.inspections,1);
+      expect(native.launches,1);
+      expect(feed.finished,[true]);
+      expect(session.candidate,isNull);
+    });
+
+    test('$platform offer cannot be reused with a different predecessor',() async{
+      expect(await session.check(installed),PrivateUpdateState.candidate);
+      final receipt=session.candidate!;
+      native.installedVersion='0.1.2';
+      native.installedBuild=3;
+      expect(await session.install(receipt,const CoderInstalledVersion('0.1.2','3'),
+        confirmed:true),PrivateUpdateState.unavailable);
+      expect(session.candidate,isNull);
+      expect(feed.downloads,0);
+      expect(native.launches,0);
+    });
+
+    testWidgets('$platform Settings rejects changed installed identity during download', (tester) async{
+      feed.onDownload=(){
+        native.installedVersion='0.1.2';
+        native.installedBuild=3;
+      };
+      await tester.pumpWidget(MaterialApp(home:CoderMaintenancePage(
+        diagnostics:CoderLocalDiagnostics(),updateSession:session,
+        readInstalledVersion:() async=>installed)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Controlla aggiornamenti'));
+      await tester.pumpAndSettle();
+      final update=find.widgetWithText(FilledButton,'Aggiorna');
+      expect(update,findsOneWidget);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Annulla'));
+      await tester.pumpAndSettle();
+      expect(feed.downloads,0);
+      expect(session.candidate,isNotNull);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scarica e installa'));
+      final terminal=find.textContaining('Verifica o installazione non disponibile');
+      for(var i=0;i<200 && terminal.evaluate().isEmpty;i++){
+        await tester.pump(const Duration(milliseconds:20));
+        await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+      }
+      expect(terminal,findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(feed.downloads,1);
+      expect(native.inspections,1);
+      expect(native.launches,0);
+      expect(feed.finished,[false]);
+      expect(session.candidate,isNull);
+      expect(update,findsNothing);
       expect(find.text('Versione installata: 0.1.0+1'),findsOneWidget);
     });
 
