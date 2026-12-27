@@ -198,6 +198,34 @@ void main(){
     expect(await port.launchBound(setup,predecessor:accepted),isFalse);
   });
 
+  test('native bound launch independently refuses signed equal or older updates',()async{
+    // Bypass the coordinator in this isolated port fixture; the OS proof is
+    // synthetic, but the actual port must require a monotonic update itself.
+    const rejected=<(String,int,int)>[
+      ('0.1.1-beta.1',2,1), // exact reinstall
+      ('0.1.0',2,0), // newer semantic version, equal build
+      ('0.1.0',3,0), // newer semantic version, lower candidate build
+      ('0.1.2',1,2), // newer build, older candidate semantic version
+      ('0.1.1',1,1), // stable predecessor, older prerelease candidate
+    ];
+    for(final (version,build,patch) in rejected){
+      appProof=WindowsPeProof(signer:signer,
+        product:CoderWindowsNativeUpdatePort.product,
+        description:CoderWindowsNativeUpdatePort.appDescription,
+        productVersion:'$version+$build',major:0,minor:1,patch:patch,build:build);
+      final predecessor=await port.installed();
+      expect(predecessor,isNotNull);
+      expect(await port.inspect(setup),isNotNull); // identity, not launch authorization
+      expect(await port.launchBound(setup,predecessor:predecessor!),isFalse);
+      expect(await port.launchBound(setup,predecessor:predecessor!),isFalse);
+      expect(launcher.launches,0);
+    }
+    appProof=proof();
+    expect(await port.inspect(setup),isNotNull);
+    expect(await port.launchBound(setup,predecessor:accepted),isTrue);
+    expect(launcher.launches,1);
+  });
+
   test('native recheck refuses a predecessor that loses trust after inspection',()async{
     expect(await port.inspect(setup),isNotNull);
     appProof=null;

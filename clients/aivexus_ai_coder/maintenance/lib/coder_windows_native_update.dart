@@ -199,6 +199,11 @@ class CoderWindowsNativeUpdatePort implements CoderNativeUpdatePort,CoderPredece
     final prior=_verified;_verified=null;
     if(prior==null||exactFile.absolute.path!=prior.path||
       !_sameTrustedIdentity(prior.predecessor,predecessor))return false;
+    // Independently enforce the same monotonic version/build policy as the
+    // coordinator. A signed identity alone is not permission to reinstall or
+    // downgrade via the native port, even with an exact accepted predecessor.
+    if(prior.identity.build<=predecessor.build||
+      const VersionComparator().compare(prior.identity.version,predecessor.version)<0)return false;
     try{
       if(!await _staged(exactFile))return false;
       final again=await _identity(exactFile,setup:true);
