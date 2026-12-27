@@ -1,5 +1,6 @@
 name: Android unsigned release qualification
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'clients/aivexus_ai_coder/**'
@@ -8,19 +9,22 @@ permissions:
   contents: read
 jobs:
   unsigned-apk:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: "3.47.5"
           cache: false
       - name: Test release qualification guards
-        run: python3 clients/aivexus_ai_coder/tool/test_qualify_android_unsigned.py
+        run: |
+          python3 clients/aivexus_ai_coder/tool/test_qualify_android_unsigned.py
+          python3 clients/aivexus_ai_coder/tool/test_prepare_android_update.py
       - name: Materialize exact native client and explicitly unsigned release
         run: |
           set -euo pipefail
@@ -47,10 +51,38 @@ jobs:
           apk=native/build/app/outputs/flutter-apk/app-release.apk
           test -f "$apk"
           python3 clients/aivexus_ai_coder/tool/qualify_android_unsigned.py qualify native "$apk"             --source-commit "$(git rev-parse HEAD)"             --receipt "$RUNNER_TEMP/unsigned-android-qualification.json"
-      # Only public build metadata, never APK bytes, signing inputs or a release.
+      - name: Inventory unsigned bytes and dependency notices (no release manifest)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          apk = pathlib.Path("native/build/app/outputs/flutter-apk/app-release.apk")
+          with zipfile.ZipFile(apk) as z:
+              notices = z.read("assets/flutter_assets/NOTICES.Z")
+          assert notices, "Flutter dependency notices missing"
+          (root / "android-NOTICES.Z").write_bytes(notices)
+          receipt = json.loads((root / "unsigned-android-qualification.json").read_text())
+          lock = pathlib.Path("native/pubspec.lock").read_bytes()
+          inventory = {
+              "schema": "aivexus-ai-coder.android-staging.v1",
+              "source_commit": receipt["source_commit"],
+              "version": receipt["version"],
+              "apk_sha256": receipt["sha256"],
+              "notices_sha256": hashlib.sha256(notices).hexdigest(),
+              "lock_sha256": hashlib.sha256(lock).hexdigest(),
+              "installable": False,
+              "release_authorized": False,
+          }
+          (root / "android-staging-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
+          PY
+      # Preserve receipt-only behavior: APK is unsigned, not a public installer.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: AI-Coder-Android-unsigned-qualification-receipt
-          path: ${{ runner.temp }}/unsigned-android-qualification.json
+          path: |
+            ${{ runner.temp }}/unsigned-android-qualification.json
+            ${{ runner.temp }}/android-NOTICES.Z
+            ${{ runner.temp }}/android-staging-inventory.json
           if-no-files-found: error
           retention-days: 7

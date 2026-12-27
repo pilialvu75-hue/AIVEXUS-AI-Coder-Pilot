@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   package_info_plus: 10.2.2
+  crypto: 3.0.8
   aivexus_original_updater:
     git:
       url: https://github.com/pilialvu75-hue/AI-Orchestrator-Module-Library.git

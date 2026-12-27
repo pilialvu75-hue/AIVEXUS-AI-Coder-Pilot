@@ -15,11 +15,14 @@ class CoderUpdateReceipt {
 
 class CoderReleasePolicy {
   const CoderReleasePolicy({required this.platform, required this.channel,
-    required this.installedVersion, required this.installedBuild});
+    required this.installedVersion, required this.installedBuild,
+    this.approvedAssetRoot = _root});
   final CoderPlatform platform;
   final ReleaseChannel channel;
   final String installedVersion;
   final int installedBuild;
+  /// Trusted host configuration, never supplied by a manifest.
+  final String approvedAssetRoot;
 
   static const _comparator = VersionComparator();
   static const _root = 'https://github.com/pilialvu75-hue/'
@@ -65,7 +68,7 @@ class CoderReleasePolicy {
           ? 'app-release.apk'
           : 'AIVEXUS-AI-Coder-$version-x64-Setup.exe';
       final tag = 'v$version+$build';
-      final expectedUrl = '$_root$tag/$file';
+      final expectedUrl = '$approvedAssetRoot$tag/$file';
       final digest = raw['${name}_sha256'];
       final size = raw['${name}_size_bytes'];
       if (raw['${name}_url'] != expectedUrl ||

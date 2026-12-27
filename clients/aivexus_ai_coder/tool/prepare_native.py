@@ -1,11 +1,8 @@
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-manifest = root / 'android/app/src/main/AndroidManifest.xml'
-s = manifest.read_text(encoding="utf-8")
-old = 'android:label="aivexus_ai_coder"'
-assert s.count(old) == 1
-manifest.write_text(s.replace(old, 'android:label="AIVEXUS AI Coder" android:allowBackup="false" android:fullBackupContent="false"'), encoding="utf-8")
+from prepare_android_update import prepare_android_update
+prepare_android_update(root)
 main = root / 'windows/runner/main.cpp'
 s = main.read_text(encoding="utf-8")
 old = 'L"aivexus_ai_coder"'
@@ -59,9 +56,37 @@ ico = root / 'windows/runner/resources/app_icon.ico'
 assert ico.is_file()
 ico.write_bytes(bytes(index) + b''.join(images))
 
-# Fail closed on version drift between public package metadata and installer.
-pub = (root / 'pubspec.yaml').read_text(encoding='utf-8')
-setup = (root / 'installer/setup.iss').read_text(encoding='utf-8')
-assert 'version: 0.1.0+1' in pub.splitlines()
-assert 'AppVersion=0.1.0' in setup.splitlines()
-assert 'VersionInfoVersion=0.1.0.1' in setup.splitlines()
+# Bind signed application PE metadata to the same fixed installer identity.
+# Only replace exact pinned Flutter template resource entries.
+runner = root / 'windows/runner/Runner.rc'
+resource = runner.read_text(encoding="utf-8")
+app_id = "196F552C-AD0D-42C5-9D10-3464E08E9C0B"
+description = f"AIVEXUS AI Coder [AppId={app_id}]"
+for key, value in (("ProductName", "AIVEXUS AI Coder"), ("FileDescription", description)):
+    old = f'VALUE "{key}", "aivexus_ai_coder" "\\0"'
+    new = f'VALUE "{key}", "{value}" "\\0"'
+    assert resource.count(old) == 1, f"Unexpected Flutter PE resource {key}"
+    resource = resource.replace(old, new)
+runner.write_text(resource, encoding="utf-8")
+
+# Validate exact installer contract against the reviewed app version before build.
+from qualify_android_unsigned import version_from_pubspec, parse_version, version_gate
+version = version_from_pubspec(root)
+# The last reviewed pilot source, not a verified signed release.
+version_gate(version, '0.1.0+1')
+semantic, build = parse_version(version)
+name = version.split("+", 1)[0]
+assert build <= 65535, "Windows version resource component exceeded"
+setup = (root / 'installer/setup.iss').read_text(encoding="utf-8")
+expected = {
+    "AppVersion": name,
+    "VersionInfoVersion": ".".join(map(str, (*semantic[:3], build))),
+    "VersionInfoProductTextVersion": version,
+    "VersionInfoDescription": f"AIVEXUS Coder Setup {app_id}",
+    "VersionInfoProductName": "AIVEXUS AI Coder",
+    "OutputBaseFilename": f"AIVEXUS-AI-Coder-{name}-x64-Setup",
+}
+lines = setup.splitlines()
+for key, value in expected.items():
+    fields = [line for line in lines if line.lower().startswith(key.lower() + "=")]
+    assert fields == [f"{key}={value}"], f"Installer {key} mismatch"

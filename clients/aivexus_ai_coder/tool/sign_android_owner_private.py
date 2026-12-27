@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 
 from qualify_android_unsigned import (
-    ABIS, APPLICATION_ID, COMMIT, SHA, MAX_APK_BYTES, apk_bytes, parse_version,
+    ABIS, APPLICATION_ID, COMMIT, SHA, MAX_APK_BYTES, MAX_EXPANDED_APK_BYTES, apk_bytes, parse_version,
     require, verify_badging, verify_signer_input, verify_apksigner_negative,
     version_from_pubspec, version_gate,
 )
@@ -60,8 +60,8 @@ def prior_version(prior: dict, expected_certificate: str, candidate: str) -> str
             "Prior receipt identity or permanent certificate differs")
     v = prior["version"]
     require(isinstance(v, str), "Prior version invalid")
-    semantic, build = parse_version(v)
-    require(prior.get("version_name") == ".".join(map(str, semantic))
+    _, build = parse_version(v)
+    require(prior.get("version_name") == v.split("+", 1)[0]
             and prior.get("version_code") == build, "Prior version metadata inconsistent")
     version_gate(candidate, v)
     return v
@@ -113,7 +113,7 @@ def payload_hashes(path: Path) -> dict[str, str]:
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
         require(len({x.filename for x in items}) == len(items), "Duplicate APK archive entry")
-        require(sum(x.file_size for x in items) <= 2 * MAX_APK_BYTES,
+        require(sum(x.file_size for x in items) <= MAX_EXPANDED_APK_BYTES,
                 "APK expanded size outside validation budget")
         for item in items:
             if is_v1_signature(item.filename):
@@ -299,8 +299,8 @@ def main() -> None:
             == "SIGN AIVEXUS AI CODER", "Owner local confirmation missing")
     verify_signer_input(args.apk, receipt, expected_commit=args.expected_commit,
                         expected_version=args.expected_version, verified_prior=prior)
-    semantic, build = parse_version(args.expected_version)
-    prefix = "AIVEXUS-AI-Coder-" + ".".join(map(str, semantic)) + f"-build{build}-owner"
+    _, build = parse_version(args.expected_version)
+    prefix = "AIVEXUS-AI-Coder-" + args.expected_version.split("+", 1)[0] + f"-build{build}-owner"
     output = args.output_dir.resolve() / (prefix + ".apk")
     output_receipt = args.output_dir.resolve() / (prefix + ".receipt.json")
     require(not output.exists() and not output_receipt.exists(), "Owner output already exists")

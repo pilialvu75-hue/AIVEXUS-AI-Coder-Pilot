@@ -188,6 +188,62 @@ void main(){
     expect(opened.length,4);
     expect(storage.data,initial);
   });
+  for(final size in [const Size(390,844), const Size(1024,800)]) {
+    testWidgets('Pilot offers owner browser flow without sending local text at $size', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(()=>tester.binding.setSurfaceSize(null));
+      final storage=MemoryStorage()..data=DraftBook([
+        Draft('Saved private draft',pilot,Mode.potenza),
+      ]).encode();
+      final original=storage.data;
+      final opened=<Uri>[];
+      await tester.pumpWidget(CoderApp(storage:storage,externalLauncher:(uri) async {
+        opened.add(uri);
+        return true;
+      }));
+      await tester.pumpAndSettle();
+      expect(opened,isEmpty);
+      await revealInChat(tester,find.byTooltip('Riprendi bozza 1'));
+      await tester.tap(find.byTooltip('Riprendi bozza 1'));
+      await tester.pumpAndSettle();
+      await revealInChat(tester,find.byType(TextField),down:false);
+      await tester.enterText(find.byType(TextField),'Unsaved local text');
+      final send=find.widgetWithText(FilledButton,'Invia (non collegato)');
+      await revealInChat(tester,send);
+      expect(tester.widget<FilledButton>(send).onPressed,isNull);
+      final portal=find.text('Apri prova pilot nel portale proprietario');
+      await revealInChat(tester,portal);
+      await tester.tap(portal);
+      await tester.pumpAndSettle();
+      expect(opened.single.toString(),'https://aivexus.pages.dev/?view=ai-coder');
+      expect(storage.data,original);
+      await revealInChat(tester,find.byType(TextField),down:false);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,'Unsaved local text');
+      // Selection does not silently turn a different repository into pilot work.
+      final menu=find.byType(DropdownButton<String>);
+      await revealInChat(tester,menu,down:false);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(aiOrchestrator).last);
+      await tester.pumpAndSettle();
+      await revealInChat(tester,send);
+      expect(tester.widget<FilledButton>(send).onPressed,isNull);
+      expect(portal,findsNothing);
+      expect(opened.length,1);
+      expect(storage.data,original);
+      // Jobs retains a fixed portal link on other targets, clearly not a submit.
+      await tester.tap(find.text('Lavori'));
+      await tester.pumpAndSettle();
+      final otherPortal=find.text('Apri AI Coder Web (accesso proprietario)');
+      await revealInChat(tester,otherPortal);
+      await tester.tap(otherPortal);
+      await tester.pumpAndSettle();
+      expect(opened.last.toString(),'https://aivexus.pages.dev/?view=ai-coder');
+      expect(storage.data,original);
+      await revealInChat(tester,find.text('Il portale non invia un lavoro per il progetto selezionato qui.'));
+      expect(find.text('Il portale non invia un lavoro per il progetto selezionato qui.'),findsOneWidget);
+    });
+  }
   testWidgets('Mobile navigation exposes disconnected supervisor and jobs', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
