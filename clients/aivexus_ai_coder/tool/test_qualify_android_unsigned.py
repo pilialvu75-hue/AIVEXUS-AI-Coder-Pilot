@@ -133,6 +133,26 @@ class AndroidUnsignedQualificationTests(unittest.TestCase):
             tool.verify_signer_input(apk, dict(data, version_name="0.1.1"), expected_commit="a"*40,
                                      expected_version=candidate, verified_prior=None)
 
+    def test_apk_size_matches_native_admission(self):
+        import io
+        from unittest.mock import Mock
+        limit = 256 * 1024 * 1024
+        self.assertEqual(tool.MAX_APK_BYTES, limit)
+        self.assertEqual(tool.MAX_EXPANDED_APK_BYTES, 1024 * 1024 * 1024)
+        for size in (0, limit - 1, limit, limit + 1, 2 * limit, 2 * limit + 1):
+            with self.subTest(size=size):
+                apk = Mock()
+                apk.is_file.return_value = True
+                apk.is_symlink.return_value = False
+                apk.stat.return_value.st_size = size
+                apk.open.return_value = io.BytesIO(b"synthetic APK")
+                if 0 < size <= limit:
+                    self.assertEqual(tool.apk_bytes(apk)[0], size)
+                else:
+                    with self.assertRaisesRegex(ValueError, "size outside qualification budget"):
+                        tool.apk_bytes(apk)
+                    apk.open.assert_not_called()
+
     def test_exact_badging_and_debug_rejection(self):
         self.assertEqual(tool.verify_badging(BADGING, "0.1.0+1")["version_code"], 1)
         for text in (

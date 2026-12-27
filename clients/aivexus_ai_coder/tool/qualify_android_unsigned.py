@@ -16,7 +16,9 @@ import zipfile
 APPLICATION_ID = "dev.aivexus.aivexus_ai_coder"
 LABEL = "AIVEXUS AI Coder"
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
-MAX_APK_BYTES = 512 * 1024 * 1024
+MAX_APK_BYTES = 256 * 1024 * 1024
+# Keep the independent ZIP expansion budget unchanged.
+MAX_EXPANDED_APK_BYTES = 1024 * 1024 * 1024
 MAX_BUILD = 2_100_000_000
 SHA = re.compile(r"[a-f0-9]{64}")
 COMMIT = re.compile(r"[a-f0-9]{40}")
@@ -129,7 +131,7 @@ def verify_unsigned_archive(path: Path) -> tuple[int, str]:
         entries = archive.infolist()
         names = {e.filename for e in entries}
         require(len(names) == len(entries), "Duplicate APK archive entry")
-        require(sum(e.file_size for e in entries) <= 2 * MAX_APK_BYTES,
+        require(sum(e.file_size for e in entries) <= MAX_EXPANDED_APK_BYTES,
                 "APK expanded size outside qualification budget")
         for entry in entries:
             name = entry.filename
