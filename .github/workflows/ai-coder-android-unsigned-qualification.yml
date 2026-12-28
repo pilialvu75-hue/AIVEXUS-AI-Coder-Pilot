@@ -45,6 +45,18 @@ jobs:
       - name: Build unsigned Android release
         working-directory: native
         run: flutter build apk --release --no-pub
+      - name: Compile isolated staging fixture against pinned Android SDK (no runtime)
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}/platforms/android-36/android.jar"
+          test -f "$sdk"
+          fixture=clients/aivexus_ai_coder/tool/android_update
+          test ! -e native/android/app/src/main/java/dev/aivexus/aivexus_ai_coder/PackageInstallerStagingInstrumentation.java
+          test ! -e native/android/app/src/main/java/dev/aivexus/aivexus_ai_coder/VerifiedApkSessionStager.java
+          output=$(mktemp -d "$RUNNER_TEMP/coder-staging-sdk.XXXXXX")
+          javac -encoding UTF-8 -cp "$sdk" -d "$output"             "$fixture/VerifiedApkSessionStager.java"             "$fixture/sdk_fixture/PackageInstallerStagingInstrumentation.java"
+          test -f "$output/dev/aivexus/aivexus_ai_coder/PackageInstallerStagingInstrumentation.class"
+          echo "SDK compile only: no emulator session, valid APK, installation, or signing tested."
       - name: Verify real APK identity, native ABIs, unsigned status and hash
         run: |
           set -euo pipefail

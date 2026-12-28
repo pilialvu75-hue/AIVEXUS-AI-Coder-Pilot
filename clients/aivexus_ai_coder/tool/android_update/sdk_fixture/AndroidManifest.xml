@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aivexus.aivexus_ai_coder.stagingtest">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
+    <application android:label="AI Coder staging test only" android:allowBackup="false" />
+    <instrumentation
+        android:name="dev.aivexus.aivexus_ai_coder.PackageInstallerStagingInstrumentation"
+        android:targetPackage="dev.aivexus.aivexus_ai_coder.stagingtest" />
+</manifest>
