@@ -70,6 +70,24 @@ class MainActivity: FlutterActivity()
                 check=True, capture_output=True, text=True)
             self.assertIn('PASS (10000 rejected busy requests)', result.stdout)
 
+    def test_staging_and_result_gate_exact_java_state_machines(self):
+        bridge = Path(__file__).parent / 'android_update'
+        # Source-only future installer contracts; no Android session, receiver,
+        # signer, actual package install, or production update is enabled.
+        with tempfile.TemporaryDirectory() as tmp:
+            names = ('VerifiedApkSessionStager.java', 'VerifiedApkSessionStagerTest.java',
+                     'VerifiedInstallResultGate.java', 'VerifiedInstallResultGateTest.java')
+            subprocess.run(['java', '-m', 'jdk.compiler/com.sun.tools.javac.Main',
+                            '--release', '17', '-d', tmp, *(str(bridge / n) for n in names)], check=True)
+            for test, marker in (
+                ('VerifiedApkSessionStagerTest', 'VerifiedApkSessionStager PASS (22 cases)'),
+                ('VerifiedInstallResultGateTest', 'VerifiedInstallResultGate PASS ('),
+            ):
+                result = subprocess.run(['java', '-cp', tmp,
+                    'dev.aivexus.aivexus_ai_coder.' + test],
+                    check=True, capture_output=True, text=True)
+                self.assertIn(marker, result.stdout)
+
     def test_non_pristine_native_template_fails_before_mutating(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
