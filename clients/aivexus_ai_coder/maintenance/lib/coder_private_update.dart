@@ -113,6 +113,18 @@ class CoderPrivateUpdateSession {
     identity.version==version && identity.build==build &&
     identity.osTrusted && identity.signerSha256==config.signerSha256;
 
+  /// Local preflight only. No manifest read, download or native install.
+  /// check() and install() independently repeat the predecessor gate.
+  Future<bool> canCheck(CoderInstalledVersion? installed) async {
+    try {
+      final build=int.tryParse(installed?.buildNumber??'');
+      return installed!=null && build!=null &&
+          _matches(await native.installed(),installed.version,build);
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<PrivateUpdateState> check(CoderInstalledVersion? installed) async {
     if(_busy)return PrivateUpdateState.unavailable;
     _busy=true;_candidate=null;

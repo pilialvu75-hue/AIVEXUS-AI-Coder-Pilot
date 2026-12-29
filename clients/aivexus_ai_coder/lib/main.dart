@@ -4,6 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_local_diagnostics.dart';
 import 'package:aivexus_ai_coder_maintenance/coder_maintenance_page.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_private_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
 import 'contract.dart';
 import 'handoff_page.dart';
 import 'aio_participant_page.dart';
@@ -23,14 +25,23 @@ class CoderApp extends StatelessWidget {
   final DraftStorage storage;
   final Stopwatch? startupWatch;
   final Future<bool> Function(Uri)? externalLauncher;
-  const CoderApp({super.key,required this.storage,this.startupWatch,this.externalLauncher});
-  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage,startupWatch:startupWatch,externalLauncher:externalLauncher));
+  // Supplied only by an independently commissioned host. Production main has
+  // no approved signer/feed/staging host yet and intentionally supplies null.
+  final CoderPrivateUpdateSession? updateSession;
+  final Future<CoderInstalledVersion?> Function()? readInstalledVersion;
+  const CoderApp({super.key,required this.storage,this.startupWatch,this.externalLauncher,
+    this.updateSession,this.readInstalledVersion});
+  @override Widget build(BuildContext context) => MaterialApp(title:'AIVEXUS AI Coder',theme:ThemeData(colorScheme:ColorScheme.fromSeed(seedColor:Colors.indigo,brightness:Brightness.dark),useMaterial3:true),home:CoderPage(storage:storage,startupWatch:startupWatch,externalLauncher:externalLauncher,
+    updateSession:updateSession,readInstalledVersion:readInstalledVersion));
 }
 class CoderPage extends StatefulWidget {
   final DraftStorage storage;
   final Stopwatch? startupWatch;
   final Future<bool> Function(Uri)? externalLauncher;
-  const CoderPage({super.key,required this.storage,this.startupWatch,this.externalLauncher});
+  final CoderPrivateUpdateSession? updateSession;
+  final Future<CoderInstalledVersion?> Function()? readInstalledVersion;
+  const CoderPage({super.key,required this.storage,this.startupWatch,this.externalLauncher,
+    this.updateSession,this.readInstalledVersion});
   @override State<CoderPage> createState()=>_CoderPageState();
 }
 class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
@@ -290,6 +301,15 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
     )),
     const Text('Collegamento esterno volontario, non trasferisce il prompt. Voce e sincronizzazione richiederanno un servizio autorizzato.'),
   ]);
+  void _openMaintenance() => Navigator.of(context).push<void>(MaterialPageRoute(
+    builder: (_) => CoderMaintenancePage(
+      diagnostics: maintenanceDiagnostics,
+      startupElapsedMs: _firstFrameElapsedMs,
+      updateSession: widget.updateSession,
+      readInstalledVersion: widget.readInstalledVersion,
+    ),
+  ));
+
   @override
   Widget build(BuildContext context) {
     final body = [chat(), jobs(), dudu()][tab];
@@ -304,13 +324,21 @@ class _CoderPageState extends State<CoderPage> with WidgetsBindingObserver {
             child: const Text('AIO LOCAL'),
           ),
         ),
-        IconButton(
-          tooltip: 'Aggiorna e diagnostica',
-          icon: const Icon(Icons.settings),
-          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
-            builder: (_) => CoderMaintenancePage(diagnostics: maintenanceDiagnostics,startupElapsedMs:_firstFrameElapsedMs),
-          )),
-        ),
+        if (MediaQuery.sizeOf(context).width >= 700)
+          Tooltip(
+            message: 'Aggiorna e diagnostica',
+            child: TextButton.icon(
+              onPressed: _openMaintenance,
+              icon: const Icon(Icons.system_update),
+              label: const Text('Aggiorna'),
+            ),
+          )
+        else
+          IconButton(
+            tooltip: 'Aggiorna e diagnostica',
+            icon: const Icon(Icons.settings),
+            onPressed: _openMaintenance,
+          ),
       ]),
       body: LayoutBuilder(
         builder: (context, constraints) {

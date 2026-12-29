@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_installed_version.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_private_update.dart';
+import 'package:aivexus_ai_coder_maintenance/coder_release_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/main.dart';
 import '../lib/contract.dart';
@@ -18,7 +23,86 @@ Future<void> revealInChat(WidgetTester tester, Finder item, {bool down = true}) 
     scrollable: scrollable, maxScrolls: 20);
   await tester.pumpAndSettle();
 }
+
+// Fixture-only commissioned host; production main never creates this.
+class _RouteFeed implements CoderPrivateFeed {
+  _RouteFeed(this.config,{this.authorized=true});
+  final CoderPrivateFeedConfig config;
+  final bool authorized;
+  int reads=0,downloads=0;
+  @override
+  Future<String> readManifest(Uri exactUri,{required int maximumBytes}) async {
+    reads++;
+    expect(exactUri,config.manifestUri);
+    expect(maximumBytes,8192);
+    const name='AIVEXUS-AI-Coder-0.1.1-beta.1-x64-Setup.exe';
+    return jsonEncode({
+      'schema':1,'repository':authorized?CoderPrivateFeedConfig.repository:'other/repo',
+      'target':config.target,'platform':config.platform.name,'source_commit':'b'*40,
+      'signer_sha256':config.signerSha256,'version':'0.1.1-beta.1','versionCode':2,
+      'channel':'beta','min_supported':'0.1.0','asset_name':name,
+      'asset_url':'${config.assetRoot}v0.1.1-beta.1+2/$name',
+      'asset_size':65536,'asset_sha256':'c'*64,
+    });
+  }
+  @override
+  Future<File> download(Uri exactUri,{required String exactName,required int maximumBytes}) async {
+    downloads++;
+    throw StateError('No download expected in this route fixture');
+  }
+}
+class _RouteNative implements CoderNativeUpdatePort {
+  _RouteNative(this.config,{this.trusted=true});
+  final CoderPrivateFeedConfig config;
+  final bool trusted;
+  @override
+  Future<CoderNativeIdentity?> installed() async => CoderNativeIdentity(
+    target:config.target,version:'0.1.0',build:1,
+    signerSha256:config.signerSha256,osTrusted:trusted);
+  @override Future<CoderNativeIdentity?> inspect(File exactFile) async => null;
+  @override Future<bool> launch(File exactFile) async => false;
+}
+
 void main(){
+  for(final scenario in ['trusted','unsigned','foreign manifest']) {
+    testWidgets('Desktop Aggiorna opens actual maintenance route: $scenario', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024,800));
+      addTearDown(()=>tester.binding.setSurfaceSize(null));
+      final config=CoderPrivateFeedConfig.publicGithub(
+        platform:CoderPlatform.windows,signerSha256:'a'*64);
+      final feed=_RouteFeed(config,authorized:scenario!='foreign manifest');
+      final native=_RouteNative(config,trusted:scenario!='unsigned');
+      final storage=MemoryStorage();
+      await tester.pumpWidget(CoderApp(storage:storage,
+        updateSession:CoderPrivateUpdateSession(config:config,feed:feed,native:native),
+        readInstalledVersion:() async=>const CoderInstalledVersion('0.1.0','1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Aggiorna'),findsOneWidget);
+      await tester.tap(find.text('Aggiorna'));
+      await tester.pumpAndSettle();
+      expect(feed.reads,0);
+      final control=find.widgetWithText(FilledButton,'Controlla aggiornamenti');
+      if(scenario=='unsigned'){
+        expect(tester.widget<FilledButton>(control).onPressed,isNull);
+        expect(find.textContaining('Firma o identità'),findsOneWidget);
+      }else{
+        expect(tester.widget<FilledButton>(control).onPressed,isNotNull);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        expect(feed.reads,1);
+        if(scenario=='trusted'){
+          expect(find.widgetWithText(FilledButton,'Aggiorna'),findsOneWidget);
+          expect(find.textContaining('Aggiornamento disponibile'),findsOneWidget);
+        }else{
+          expect(find.widgetWithText(FilledButton,'Aggiorna'),findsNothing);
+          expect(find.textContaining('Aggiornamento non valido'),findsOneWidget);
+        }
+      }
+      expect(feed.downloads,0);
+      expect(storage.data,isNull);
+    });
+  }
+
   testWidgets('No fake live send; mode persists into draft', (tester) async{
     final storage=MemoryStorage();
     await tester.pumpWidget(CoderApp(storage:storage));

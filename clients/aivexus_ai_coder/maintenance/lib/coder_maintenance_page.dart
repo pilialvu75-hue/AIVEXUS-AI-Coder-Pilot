@@ -24,6 +24,7 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
   bool _busy = false;
   bool _failed = false;
   bool _updateBusy = false;
+  bool? _nativeReady;
   PrivateUpdateState? _updateState;
   CoderInstalledVersion? _installedIdentity;
   late final Future<CoderInstalledVersion?> _installed;
@@ -34,15 +35,20 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
     // Read only the local native metadata when the maintenance route opens.
     // No network, updater commissioning, or diagnostic capture here.
     _installed = Future<CoderInstalledVersion?>.sync(
-      widget.readInstalledVersion ?? CoderInstalledVersion.read).then((value){
-        if(mounted)setState(()=>_installedIdentity=value);
+      widget.readInstalledVersion ?? CoderInstalledVersion.read).catchError((Object _) => null).then((value) async {
+        final session=widget.updateSession;
+        final localReady=session!=null && await session.canCheck(value);
+        if(mounted)setState((){
+          _installedIdentity=value;
+          _nativeReady=localReady;
+        });
         return value;
-      }).catchError((Object _) => null);
+      });
   }
 
   Future<void> _checkUpdate() async {
     final session=widget.updateSession;
-    if(session==null||_updateBusy||_installedIdentity==null)return;
+    if(session==null||_updateBusy||_installedIdentity==null||_nativeReady!=true)return;
     setState(()=>_updateBusy=true);
     final state=await session.check(_installedIdentity);
     if(mounted)setState((){_updateState=state;_updateBusy=false;});
@@ -66,8 +72,12 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
   }
   String get _updateMessage => switch(_updateState) {
     null => widget.updateSession==null
-      ? 'Canale beta non ancora abilitato. Nessuna verifica online effettuata.'
-      : 'Controllo manuale; nessuna verifica online effettuata.',
+      ? 'Canale beta non ancora abilitato: rilascio firmato e sorgente approvata richiesti. Nessuna verifica online effettuata.'
+      : _nativeReady==null
+        ? 'Verifica locale dell’identità installata…'
+        : _nativeReady==false
+          ? 'Firma o identità della versione installata non verificabile. Nessuna verifica online effettuata.'
+          : 'Controllo manuale; nessuna verifica online effettuata.',
     PrivateUpdateState.current => 'Versione già aggiornata.',
     PrivateUpdateState.candidate => 'Aggiornamento disponibile, da verificare prima di installare.',
     PrivateUpdateState.stale => 'Aggiornamento non applicabile: versione precedente.',
@@ -151,7 +161,7 @@ class _CoderMaintenancePageState extends State<CoderMaintenancePage> {
       ),
       Text(_updateMessage),
       const SizedBox(height: 16),
-      FilledButton(onPressed: widget.updateSession==null||_installedIdentity==null||_updateBusy
+      FilledButton(onPressed: widget.updateSession==null||_installedIdentity==null||_nativeReady!=true||_updateBusy
         ?null:_checkUpdate, child: const Text('Controlla aggiornamenti')),
       if(_updateState==PrivateUpdateState.candidate)
         FilledButton(onPressed:_updateBusy?null:_installUpdate,
