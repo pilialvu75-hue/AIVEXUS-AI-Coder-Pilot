@@ -220,9 +220,13 @@ void main(){
       diagnostics:CoderLocalDiagnostics(),updateSession:session,
       readInstalledVersion:()async=>const CoderInstalledVersion('0.1.0','1'))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Controlla aggiornamenti'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Verifica o installazione non disponibile'),findsOneWidget);
+    final unavailable=find.textContaining('Firma o identità della versione installata non verificabile');
+    for(var i=0;i<200&&unavailable.evaluate().isEmpty;i++){
+      await tester.pump(const Duration(milliseconds:20));
+      await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+    }
+    expect(unavailable,findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Controlla aggiornamenti')).onPressed,isNull);
     expect(feed.reads,0);
     expect(launches,isEmpty);
   });
